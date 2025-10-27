@@ -5,11 +5,11 @@ module.exports = new EntitySchema({
   tableName: 'User',
   schema: 'ac',
   columns: {
-    UserId: { type: 'uniqueidentifier', primary: true, generated: 'uuid' },
+    UserId: { type: 'uuid', primary: true, generated: 'uuid' },
     Username: { type: String, unique: true },
     PasswordHash: { type: String },
     IsActive: { type: Boolean, default: true },
-    CreatedAt: { type: 'datetime2', nullable: false },
+    CreatedAt: { type: 'timestamptz', nullable: false },
   },
   relations: {
     role: {

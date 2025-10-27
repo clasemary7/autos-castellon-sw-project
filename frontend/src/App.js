@@ -1,12 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import Login from './components/Login';
 import VehiclesPage from './components/VehiclesPage';
+import ExpensesPage from './components/ExpensesPage';
+import SalesPage from './components/SalesPage';
 import Menu from './components/Menu';
+import FinancialReportsPage from './components/FinancialReportsPage';
+import DashboardPage from './components/DashboardPage';
 import './App.css';
 
 function App() {
-  const [view, setView] = useState('login'); // login | menu | inventory
+  const [view, setView] = useState('login'); // login | menu | inventory | expenses | sales | dashboard | financial
   const [role, setRole] = useState(null);
+  const [expensesKey, setExpensesKey] = useState(0);
+  const [salesKey, setSalesKey] = useState(0);
+  const [dashKey, setDashKey] = useState(0);
+  const [financialKey, setFinancialKey] = useState(0);
 
   useEffect(() => {
     const token = localStorage.getItem('token');
@@ -36,10 +44,18 @@ function App() {
         <Menu
           role={role}
           onOpenInventory={() => setView('inventory')}
+          onOpenExpenses={() => { setExpensesKey(Date.now()); setView('expenses'); }}
+          onOpenSales={() => { setSalesKey(Date.now()); setView('sales'); }}
+          onOpenDashboard={() => { setDashKey(Date.now()); setView('dashboard'); }}
+          onOpenFinancial={() => { setFinancialKey(Date.now()); setView('financial'); }}
           onLogout={handleLogout}
         />
       )}
       {view === 'inventory' && <VehiclesPage onBack={() => setView('menu')} onLogout={handleLogout} />}
+      {view === 'expenses' && <ExpensesPage key={expensesKey} onBack={() => setView('menu')} onLogout={handleLogout} />}
+      {view === 'sales' && <SalesPage key={salesKey} onBack={() => setView('menu')} onLogout={handleLogout} />}
+      {view === 'dashboard' && <DashboardPage key={dashKey} onBack={() => setView('menu')} onLogout={handleLogout} />}
+      {view === 'financial' && <FinancialReportsPage key={financialKey} onBack={() => setView('menu')} onLogout={handleLogout} />}
     </div>
   );
 }

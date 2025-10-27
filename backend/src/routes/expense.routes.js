@@ -5,6 +5,7 @@ const {
   createExpense,
   updateExpense,
   removeExpense,
+  summarizeByVehicle,
 } = require('../services/expense.service');
 const { requireRole } = require('../middleware/auth');
 
@@ -14,11 +15,23 @@ router.get('/', async (req, res) => {
   try {
     const skip = parseInt(req.query.skip || '0', 10);
     const take = Math.min(parseInt(req.query.take || '50', 10), 100);
-    const { vehicleId, from, to } = req.query;
-    const items = await listExpenses({ skip, take, vehicleId, from, to });
+    const { vehicleId, from, to, categoryId } = req.query;
+    const items = await listExpenses({ skip, take, vehicleId, from, to, categoryId });
     res.json(items);
   } catch (err) {
     console.error('GET /expenses error:', err);
+    res.status(500).json({ message: 'Error interno' });
+  }
+});
+
+// Totales por vehículo
+router.get('/summary/by-vehicle', async (req, res) => {
+  try {
+    const { from, to, categoryId } = req.query;
+    const rows = await summarizeByVehicle({ from, to, categoryId });
+    res.json(rows);
+  } catch (err) {
+    console.error('GET /expenses/summary/by-vehicle error:', err);
     res.status(500).json({ message: 'Error interno' });
   }
 });

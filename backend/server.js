@@ -9,6 +9,10 @@ const vehicleRoutes = require('./src/routes/vehicle.routes');
 const expenseRoutes = require('./src/routes/expense.routes');
 const catalogRoutes = require('./src/routes/catalog.routes');
 const userRoutes = require('./src/routes/user.routes');
+const purchaseRoutes = require('./src/routes/purchase.routes');
+const saleRoutes = require('./src/routes/sale.routes');
+const reportRoutes = require('./src/routes/report.routes');
+const dashboardRoutes = require('./src/routes/dashboard.routes');
 
 const app = express();
 const PORT = 5000; // Use 5000 to avoid conflict with React
@@ -20,7 +24,7 @@ app.use(express.json());
 // Health check
 app.get('/health', (_req, res) => res.json({ ok: true }));
 
-// Login endpoint (SQL Server)
+// Login endpoint
 app.post('/login', async (req, res) => {
   try {
     const { username, password } = req.body;
@@ -62,6 +66,10 @@ dataSource
     app.use('/expenses', authenticateJWT, expenseRoutes);
     app.use('/catalogs', authenticateJWT, catalogRoutes);
     app.use('/users', authenticateJWT, userRoutes);
+    app.use('/purchases', authenticateJWT, purchaseRoutes);
+    app.use('/sales', authenticateJWT, saleRoutes);
+    app.use('/reports', authenticateJWT, reportRoutes);
+    app.use('/dashboard', authenticateJWT, dashboardRoutes);
     app.listen(PORT, () => {
       console.log(`Backend running on http://localhost:${PORT}`);
     });
