@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import axios from 'axios';
 import Login from './components/Login';
 import VehiclesPage from './components/VehiclesPage';
 import ExpensesPage from './components/ExpensesPage';
@@ -20,6 +21,7 @@ function App() {
     const token = localStorage.getItem('token');
     const r = localStorage.getItem('role');
     if (token) {
+      axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
       setView('menu');
       setRole(r);
     }

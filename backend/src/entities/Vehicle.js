@@ -10,7 +10,7 @@ module.exports = new EntitySchema({
     Placa: { type: String, nullable: true },
     Marca: { type: String },
     Modelo: { type: String },
-    Anio: { type: Number, name: 'Año' },
+    Anio: { type: Number, name: 'A\u00F1o' },
     Color: { type: String, nullable: true },
     Costo: { type: 'numeric', precision: 18, scale: 2, default: 0 },
     PrecioVenta: { type: 'numeric', precision: 18, scale: 2, nullable: true },

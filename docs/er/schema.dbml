@@ -1,0 +1,157 @@
+Project autos_castellon {
+  database_type: 'PostgreSQL'
+  note: 'Autos Castellón — Esquema principal (sin prefijo de esquema ac)'
+}
+
+Table Role {
+  RoleId int [pk, increment]
+  Name varchar(50) [not null, unique]
+}
+
+Table VehicleStatus {
+  StatusId smallint [pk, increment]
+  Name varchar(20) [not null, unique]
+}
+
+Table SaleType {
+  TypeId smallint [pk, increment]
+  Name varchar(20) [not null, unique]
+}
+
+Table Account {
+  AccountId int [pk, increment]
+  Code varchar(20) [not null, unique]
+  Name varchar(100) [not null]
+  Type varchar(20) [not null] // ASSET | LIABILITY | EQUITY | REVENUE | COGS | EXPENSE
+  ParentId int [ref: > Account.AccountId]
+  IsActive boolean [not null, default: true]
+}
+
+Table SystemAccount {
+  Key varchar(40) [pk]
+  AccountId int [not null, ref: > Account.AccountId]
+}
+
+Table PaymentMethod {
+  MethodId smallint [pk, increment]
+  Name varchar(20) [not null, unique]
+  AccountId int [ref: > Account.AccountId]
+}
+
+Table ExpenseCategory {
+  CategoryId smallint [pk, increment]
+  Name varchar(50) [not null, unique]
+  AccountId int [ref: > Account.AccountId]
+}
+
+Table "User" {
+  UserId uuid [pk]
+  Username varchar(50) [not null, unique]
+  PasswordHash varchar(200) [not null]
+  RoleId int [not null, ref: > Role.RoleId]
+  IsActive boolean [not null, default: true]
+  CreatedAt timestamptz [not null, default: `now()`]
+}
+
+Table Client {
+  ClientId uuid [pk]
+  Name varchar(120) [not null]
+  DocId varchar(40)
+  Phone varchar(30)
+  Email varchar(120)
+  CreatedAt timestamptz [default: `now()`]
+}
+
+Table Vehicle {
+  VehicleId uuid [pk]
+  VIN varchar(50)
+  Placa varchar(20)
+  Marca varchar(50) [not null]
+  Modelo varchar(50) [not null]
+  "Año" smallint [not null]
+  Color varchar(30)
+  Costo numeric(18,2) [not null, default: 0]
+  PrecioVenta numeric(18,2)
+  Impuestos numeric(18,2) [not null, default: 0]
+  StatusId smallint [not null, ref: > VehicleStatus.StatusId]
+  FechaIngreso date [not null, default: `CURRENT_DATE`]
+
+  Indexes {
+    (VIN) [unique]
+    (Placa) [unique]
+  }
+}
+
+Table Purchase {
+  PurchaseId uuid [pk]
+  VehicleId uuid [not null, ref: > Vehicle.VehicleId]
+  Fecha date [not null]
+  Proveedor varchar(120)
+  CostoTotal numeric(18,2) [not null]
+  Notas varchar(500)
+}
+
+Table Sale {
+  SaleId uuid [pk]
+  VehicleId uuid [not null, ref: > Vehicle.VehicleId]
+  Fecha timestamptz [not null]
+  Precio numeric(18,2) [not null]
+  TypeId smallint [not null, ref: > SaleType.TypeId]
+  ClientId uuid [ref: > Client.ClientId]
+  VendedorId uuid [ref: > "User".UserId]
+  Observaciones varchar(500)
+
+  Indexes {
+    (VehicleId) [unique]
+  }
+}
+
+Table Payment {
+  PaymentId uuid [pk]
+  SaleId uuid [not null, ref: > Sale.SaleId]
+  Fecha timestamptz [not null]
+  Monto numeric(18,2) [not null]
+  MethodId smallint [not null, ref: > PaymentMethod.MethodId]
+  Nota varchar(300)
+}
+
+Table Expense {
+  ExpenseId uuid [pk]
+  VehicleId uuid [ref: > Vehicle.VehicleId]
+  Fecha date [not null]
+  Monto numeric(18,2) [not null]
+  CategoryId smallint [not null, ref: > ExpenseCategory.CategoryId]
+  Nota varchar(300)
+}
+
+Table JournalEntry {
+  JournalId bigint [pk, increment]
+  Fecha timestamptz [not null]
+  Concepto varchar(200) [not null]
+  RefType varchar(40)
+  RefId uuid
+  CreatedAt timestamptz [not null]
+}
+
+Table JournalLine {
+  LineId bigint [pk, increment]
+  JournalId bigint [not null, ref: > JournalEntry.JournalId]
+  AccountId int [not null, ref: > Account.AccountId]
+  Debit numeric(18,2) [not null, default: 0]
+  Credit numeric(18,2) [not null, default: 0]
+  VehicleId uuid
+  ClientId uuid
+  Nota varchar(300)
+}
+
+Table FiscalPeriod {
+  PeriodId int [pk, increment]
+  Year int [not null]
+  Month int [not null]
+  Closed boolean [not null, default: false]
+
+  Indexes {
+    (Year, Month) [unique]
+  }
+}
+

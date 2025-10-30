@@ -336,6 +336,66 @@ router.get('/balance-sheet/pdf', async (req, res) => {
   }
 });
 
+// Estado de Resultados desde Mayor (GL)
+router.get('/income-statement/gl', async (req, res) => {
+  try {
+    const { from, to } = req.query;
+    const vals = []; let where = '1=1'; let i=1;
+    if (from) { where += ` AND j."Fecha" >= $${i++}`; vals.push(from); }
+    if (to) { where += ` AND j."Fecha" <= $${i++}`; vals.push(to); }
+    const sql = `
+      SELECT a."Type", 
+             SUM(COALESCE(l."Debit",0)) AS debit, 
+             SUM(COALESCE(l."Credit",0)) AS credit
+      FROM ac."JournalLine" l
+      JOIN ac."JournalEntry" j ON j."JournalId"=l."JournalId"
+      JOIN ac."Account" a ON a."AccountId"=l."AccountId"
+      WHERE ${where}
+      GROUP BY a."Type"
+    `;
+    const rows = await dataSource.query(sql, vals);
+    const byType = Object.fromEntries(rows.map(r => [r.Type, { debit: Number(r.debit||0), credit: Number(r.credit||0) }]));
+    const revenue = (byType.REVENUE ? byType.REVENUE.credit - byType.REVENUE.debit : 0);
+    const cogs = (byType.COGS ? byType.COGS.debit - byType.COGS.credit : 0);
+    const expenses = (byType.EXPENSE ? byType.EXPENSE.debit - byType.EXPENSE.credit : 0);
+    res.json({ from: from||null, to: to||null, revenue, cogs, grossProfit: revenue - cogs, expenses, netIncome: revenue - cogs - expenses });
+  } catch (err) {
+    console.error('GET /reports/income-statement/gl error:', err);
+    res.status(500).json({ message: 'Error interno' });
+  }
+});
+
+// Balance General desde Mayor (GL)
+router.get('/balance-sheet/gl', async (req, res) => {
+  try {
+    const at = req.query.at || new Date().toISOString().slice(0,10);
+    const sql = `
+      SELECT a."AccountId", a."Code", a."Name", a."Type",
+             SUM(COALESCE(l."Debit",0)) AS debit,
+             SUM(COALESCE(l."Credit",0)) AS credit
+      FROM ac."JournalLine" l
+      JOIN ac."JournalEntry" j ON j."JournalId"=l."JournalId"
+      JOIN ac."Account" a ON a."AccountId"=l."AccountId"
+      WHERE j."Fecha" <= $1
+      GROUP BY a."AccountId", a."Code", a."Name", a."Type"
+      ORDER BY a."Code"`;
+    const rows = await dataSource.query(sql, [at]);
+    const accounts = rows.map(r => ({
+      code: r.Code, name: r.Name, type: r.Type,
+      debit: Number(r.debit||0), credit: Number(r.credit||0),
+      balance: r.Type === 'ASSET' ? Number(r.debit||0) - Number(r.credit||0) : Number(r.credit||0) - Number(r.debit||0),
+    }));
+    const sum = (f) => accounts.filter(f).reduce((s,a)=>s+a.balance,0);
+    const assets = sum(a=>a.type==='ASSET');
+    const liabilities = sum(a=>a.type==='LIABILITY');
+    const equity = sum(a=>a.type==='EQUITY');
+    res.json({ at, accounts, totals: { assets, liabilities, equity, assetsEq: assets, liabilitiesPlusEquity: liabilities + equity } });
+  } catch (err) {
+    console.error('GET /reports/balance-sheet/gl error:', err);
+    res.status(500).json({ message: 'Error interno' });
+  }
+});
+
 // Balance General (XLSX)
 router.get('/balance-sheet/xlsx', async (req, res) => {
   try {

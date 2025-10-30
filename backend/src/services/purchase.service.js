@@ -28,8 +28,12 @@ async function createPurchase({ VehicleId, Fecha, Proveedor, CostoTotal, Notas }
   if (!v.Costo || Number(v.Costo) === 0) {
     await vehicleRepo().update({ VehicleId }, { Costo: costo });
   }
+  // Asiento contable
+  try {
+    const { postPurchaseJournal } = require('./accounting.service');
+    await postPurchaseJournal({ purchase: saved });
+  } catch (_) { /* noop contable */ }
   return saved;
 }
 
 module.exports = { createPurchase };
-

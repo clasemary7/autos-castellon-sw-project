@@ -96,7 +96,17 @@ async function getExpense(id) {
 async function createExpense(payload) {
   const norm = await normalizeAndValidate(payload);
   const entity = repo().create(norm);
-  return repo().save(entity);
+  const saved = await repo().save(entity);
+  // Asiento contable
+  try {
+    const row = (await dataSource.query('SELECT "AccountId" FROM ac."ExpenseCategory" WHERE "CategoryId"=$1', [norm.CategoryId]))[0];
+    const categoryAccountId = row?.AccountId;
+    if (categoryAccountId) {
+      const { postExpenseJournal } = require('./accounting.service');
+      await postExpenseJournal({ expense: saved, categoryAccountId });
+    }
+  } catch (_) { /* noop contable */ }
+  return saved;
 }
 
 async function updateExpense(id, payload) {

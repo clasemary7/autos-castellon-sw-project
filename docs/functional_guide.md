@@ -223,6 +223,12 @@ Esta sección describe “cómo funciona” el sistema al usarlo, y la lógica d
   - Exportable a PDF/XLSX.
 - Código clave: `report.routes.js` (/reports/income-statement*, /reports/balance-sheet*), `FinancialReportsPage.js`.
 
+Notas (contabilidad GL):
+- Se agregó contabilidad de doble entrada (Libro Mayor). Nuevos endpoints basados en GL:
+  - `/reports/income-statement/gl` (por periodo)
+  - `/reports/balance-sheet/gl` (a una fecha)
+- Esquema contable y asientos: ver `docs/postgres/migrations/2025-10-29_ledger.sql` y servicios en `backend/src/services/accounting.service.js`.
+
 ### 16.7 Dashboard e Insights
 - Al abrir Dashboard, el sistema calcula KPIs del periodo (ventas/mes, margen estimado, días en inventario, totales).
 - Semáforos: reglas simples colorean indicadores (verde/amarillo/rojo) según umbrales predefinidos.

@@ -35,6 +35,15 @@ async function createSale({ VehicleId, Fecha, Precio, TypeId, ClientId, Vendedor
     }
   } catch (_) { /* noop */ }
 
+  // Asiento contable de la venta
+  try {
+    const veh = (await dataSource.query('SELECT "Marca","Modelo","Costo" FROM ac."Vehicle" WHERE "VehicleId"=$1', [VehicleId]))[0] || null;
+    const st = (await dataSource.query('SELECT "Name" FROM ac."SaleType" WHERE "TypeId"=$1', [typeId]))[0];
+    const saleTypeName = st ? st.Name : '';
+    const { postSaleJournal } = require('./accounting.service');
+    await postSaleJournal({ sale: saved, vehicle: veh, saleTypeName });
+  } catch (_) { /* noop contable */ }
+
   return saved;
 }
 
@@ -69,9 +78,16 @@ async function addPayment(saleId, { Fecha, Monto, MethodId, Nota }) {
   const d = Fecha ? new Date(Fecha) : new Date();
   if (Number.isNaN(d.getTime())) throw badRequest('Fecha inválida');
   const entity = paymentRepo().create({ SaleId: saleId, Fecha: d.toISOString(), Monto: monto, MethodId: methodId, Nota: Nota || null });
-  await paymentRepo().save(entity);
+  const saved = await paymentRepo().save(entity);
+  try {
+    const pm = (await dataSource.query('SELECT "AccountId" FROM ac."PaymentMethod" WHERE "MethodId"=$1', [methodId]))[0];
+    const methodAccountId = pm?.AccountId;
+    if (methodAccountId) {
+      const { postPaymentJournal } = require('./accounting.service');
+      await postPaymentJournal({ payment: saved, sale, methodAccountId });
+    }
+  } catch (_) { /* noop contable */ }
   return getSaleBalance(saleId);
 }
 
 module.exports = { createSale, getSale, listSales, addPayment, getSaleBalance };
-

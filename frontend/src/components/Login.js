@@ -16,6 +16,7 @@ const Login = ({ onSuccess }) => {
       // Store token and role (e.g., in localStorage for simplicity)
       localStorage.setItem('token', token);
       localStorage.setItem('role', role);
+      axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
       console.log('Login successful:', response.data);
       // Notify parent to navigate to menu
       if (typeof onSuccess === 'function') onSuccess({ role });
