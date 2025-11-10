@@ -6,62 +6,56 @@ const router = express.Router();
 router.get('/kpis', async (req, res) => {
   try {
     const { from, to } = req.query;
-    const vals = [];
-    let i = 1;
-    let whereSale = '1=1';
-    if (from) { whereSale += ` AND s."Fecha" >= $${i++}`; vals.push(from); }
-    if (to) { whereSale += ` AND s."Fecha" <= $${i++}`; vals.push(to); }
+    // KPIs desde el mayor (GL)
+    const vals = []; let where = '1=1';
+    if (from) { vals.push(from); where += ` AND j."Fecha" >= $${vals.length}`; }
+    if (to) { vals.push(to); where += ` AND j."Fecha" <= $${vals.length}`; }
+    const isSql = `
+      SELECT a."Type" AS type, SUM(COALESCE(l."Debit",0)) AS d, SUM(COALESCE(l."Credit",0)) AS c
+      FROM ac."JournalLine" l
+      JOIN ac."JournalEntry" j ON j."JournalId"=l."JournalId"
+      JOIN ac."Account" a ON a."AccountId"=l."AccountId"
+      WHERE ${where}
+      GROUP BY a."Type"`;
+    const rows = await dataSource.query(isSql, vals);
+    const m = Object.fromEntries(rows.map(r => [r.type, { d: Number(r.d||0), c: Number(r.c||0) }]));
+    const revenue = (m.REVENUE ? m.REVENUE.c - m.REVENUE.d : 0);
+    const cogs = (m.COGS ? m.COGS.d - m.COGS.c : 0);
+    const expenses = (m.EXPENSE ? m.EXPENSE.d - m.EXPENSE.c : 0);
+    const grossProfit = revenue - cogs; const netIncome = grossProfit - expenses;
 
-    const revenueRows = await dataSource.query(`SELECT COALESCE(SUM(s."Precio"),0) AS rev FROM ac."Sale" s WHERE ${whereSale}`, vals);
-    const revenue = Number(revenueRows[0]?.rev || 0);
-
-    const cogsRows = await dataSource.query(`
-      SELECT COALESCE(SUM(v."Costo"),0) AS cogs
-      FROM ac."Sale" s
-      JOIN ac."Vehicle" v ON v."VehicleId" = s."VehicleId"
-      WHERE ${whereSale}
-    `, vals);
-    const cogs = Number(cogsRows[0]?.cogs || 0);
-
-    // Expenses in period
-    const expVals = [];
-    let j = 1; let whereExp = '1=1';
-    if (from) { whereExp += ` AND e."Fecha" >= $${j++}`; expVals.push(from); }
-    if (to) { whereExp += ` AND e."Fecha" <= $${j++}`; expVals.push(to); }
-    const expRows = await dataSource.query(`SELECT COALESCE(SUM(e."Monto"),0) AS exp FROM ac."Expense" e WHERE ${whereExp}`, expVals);
-    const expenses = Number(expRows[0]?.exp || 0);
-
-    const grossProfit = revenue - cogs;
-    const netIncome = grossProfit - expenses;
-
-    // Cash flow: In = payments; Out = expenses + purchases
-    const payVals = []; let k = 1; let wherePay = '1=1';
-    if (from) { wherePay += ` AND p."Fecha" >= $${k++}`; payVals.push(from); }
-    if (to) { wherePay += ` AND p."Fecha" <= $${k++}`; payVals.push(to); }
-    const payRows = await dataSource.query(`SELECT COALESCE(SUM(p."Monto"),0) AS total FROM ac."Payment" p WHERE ${wherePay}`, payVals);
-    const cashIn = Number(payRows[0]?.total || 0);
-
-    const purVals = []; let m = 1; let wherePur = '1=1';
-    if (from) { wherePur += ` AND pu."Fecha" >= $${m++}`; purVals.push(from); }
-    if (to) { wherePur += ` AND pu."Fecha" <= $${m++}`; purVals.push(to); }
-    const purRows = await dataSource.query(`SELECT COALESCE(SUM(pu."CostoTotal"),0) AS total FROM ac."Purchase" pu WHERE ${wherePur}`, purVals);
-    const purchases = Number(purRows[0]?.total || 0);
-    const cashOut = expenses + purchases;
-    const cashFlow = cashIn - cashOut;
+    // Flujo de caja = variación de (CASH+BANK) en el periodo
+    const mapRow = async (key) => (await dataSource.query('SELECT "AccountId" FROM ac."SystemAccount" WHERE "Key"=$1',[key]))[0];
+    const cashAcc = await mapRow('CASH');
+    const bankAcc = await mapRow('BANK');
+    let cashFlow = 0;
+    if (cashAcc || bankAcc) {
+      const ids = [cashAcc, bankAcc].filter(Boolean).map(r=>Number(r.AccountId));
+      const params = [...vals];
+      const ph = ids.map((_,idx)=>`$${params.length + idx + 1}`).join(',');
+      const sql = `SELECT COALESCE(SUM(COALESCE(l."Debit",0)),0) AS d, COALESCE(SUM(COALESCE(l."Credit",0)),0) AS c
+                   FROM ac."JournalLine" l JOIN ac."JournalEntry" j ON j."JournalId"=l."JournalId"
+                   WHERE ${where} AND l."AccountId" IN (${ph})`;
+      const r = (await dataSource.query(sql, [...params, ...ids]))[0] || { d:0, c:0 };
+      cashFlow = Number(r.d||0) - Number(r.c||0);
+    }
 
     // Vehicles sold and avg days in inventory
-    const soldRows = await dataSource.query(`SELECT COUNT(*)::int AS cnt FROM ac."Sale" s WHERE ${whereSale}`, vals);
+    const valsSale = []; let whereSale = '1=1';
+    if (from) { valsSale.push(from); whereSale += ` AND s."Fecha" >= $${valsSale.length}`; }
+    if (to) { valsSale.push(to); whereSale += ` AND s."Fecha" <= $${valsSale.length}`; }
+    const soldRows = await dataSource.query(`SELECT COUNT(*)::int AS cnt FROM ac."Sale" s WHERE ${whereSale}`, valsSale);
     const vehiclesSold = Number(soldRows[0]?.cnt || 0);
     const daysRows = await dataSource.query(`
-      SELECT AVG(EXTRACT(DAY FROM (s."Fecha"::timestamp - v."FechaIngreso"::timestamp))) AS avgdays
+      SELECT AVG(GREATEST((s."Fecha"::date - v."FechaIngreso"::date), 0)) AS avgdays
       FROM ac."Sale" s
       JOIN ac."Vehicle" v ON v."VehicleId" = s."VehicleId"
       WHERE ${whereSale}
-    `, vals);
+    `, valsSale);
     const avgDaysInInventory = Number(daysRows[0]?.avgdays || 0);
     const rotationPerYear = avgDaysInInventory > 0 ? 365 / avgDaysInInventory : null;
 
-    res.json({ revenue, cogs, grossProfit, expenses, netIncome, cashIn, cashOut, cashFlow, vehiclesSold, avgDaysInInventory, rotationPerYear });
+    res.json({ revenue, cogs, grossProfit, expenses, netIncome, cashFlow, vehiclesSold, avgDaysInInventory, rotationPerYear });
   } catch (err) {
     console.error('GET /dashboard/kpis error:', err);
     res.status(500).json({ message: 'Error interno' });
@@ -132,7 +126,7 @@ router.get('/insights', async (req, res) => {
 
     // Inventory days/rotation
     const daysRows = await dataSource.query(`
-      SELECT AVG(EXTRACT(DAY FROM (s."Fecha"::timestamp - v."FechaIngreso"::timestamp))) AS avgdays
+      SELECT AVG(GREATEST((s."Fecha"::date - v."FechaIngreso"::date), 0)) AS avgdays
       FROM ac."Sale" s JOIN ac."Vehicle" v ON v."VehicleId"=s."VehicleId" WHERE ${whereSale}
     `, vals);
     const avgDays = Number(daysRows[0]?.avgdays || 0);
@@ -209,7 +203,7 @@ router.get('/kpis/xlsx', async (req, res) => {
     if (to) { wherePur += ` AND pu."Fecha" <= $${m++}`; purVals.push(to); }
     const purchases = Number((await dataSource.query(`SELECT COALESCE(SUM(pu."CostoTotal"),0) AS total FROM ac."Purchase" pu WHERE ${wherePur}`, purVals))[0]?.total || 0);
     const cashOut = expenses + purchases; const cashFlow = cashIn - cashOut;
-    const daysRows = await dataSource.query(`SELECT AVG(EXTRACT(DAY FROM (s."Fecha"::timestamp - v."FechaIngreso"::timestamp))) AS avgdays FROM ac."Sale" s JOIN ac."Vehicle" v ON v."VehicleId"=s."VehicleId" WHERE ${whereSale}`, vals);
+    const daysRows = await dataSource.query(`SELECT AVG(GREATEST((s."Fecha"::date - v."FechaIngreso"::date), 0)) AS avgdays FROM ac."Sale" s JOIN ac."Vehicle" v ON v."VehicleId"=s."VehicleId" WHERE ${whereSale}`, vals);
     const avgDays = Number(daysRows[0]?.avgdays || 0); const rotation = avgDays > 0 ? 365/avgDays : null;
 
     const { workbookFromTable, sendWorkbook } = require('../services/excel.service');

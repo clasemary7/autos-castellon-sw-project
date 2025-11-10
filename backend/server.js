@@ -13,6 +13,8 @@ const purchaseRoutes = require('./src/routes/purchase.routes');
 const saleRoutes = require('./src/routes/sale.routes');
 const reportRoutes = require('./src/routes/report.routes');
 const dashboardRoutes = require('./src/routes/dashboard.routes');
+const journalRoutes = require('./src/routes/journal.routes');
+const clientRoutes = require('./src/routes/client.routes');
 
 const app = express();
 const PORT = 5000; // Use 5000 to avoid conflict with React
@@ -68,8 +70,10 @@ dataSource
     app.use('/users', authenticateJWT, userRoutes);
     app.use('/purchases', authenticateJWT, purchaseRoutes);
     app.use('/sales', authenticateJWT, saleRoutes);
+    app.use('/clients', authenticateJWT, clientRoutes);
     app.use('/reports', authenticateJWT, reportRoutes);
     app.use('/dashboard', authenticateJWT, dashboardRoutes);
+    app.use('/journal', authenticateJWT, journalRoutes);
     app.listen(PORT, () => {
       console.log(`Backend running on http://localhost:${PORT}`);
     });

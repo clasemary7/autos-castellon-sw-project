@@ -22,29 +22,38 @@ BEGIN
   IF s_id IS NULL THEN RAISE EXCEPTION 'No existe estado DISPONIBLE'; END IF;
   PERFORM 1 FROM ac."Vehicle" WHERE "VIN"='VIN-DEMO-0001';
   IF NOT FOUND THEN
-    INSERT INTO ac."Vehicle"("VehicleId","VIN","Placa","Marca","Modelo","Año","Color","Costo","Impuestos","StatusId") VALUES
-      (gen_random_uuid(),'VIN-DEMO-0001','M-0001','Toyota','Corolla',2018,'Blanco',180000,0,s_id),
-      (gen_random_uuid(),'VIN-DEMO-0002','M-0002','Nissan','Sentra',2019,'Gris',195000,0,s_id),
-      (gen_random_uuid(),'VIN-DEMO-0003','M-0003','Honda','Civic',2017,'Rojo',210000,0,s_id),
-      (gen_random_uuid(),'VIN-DEMO-0004','M-0004','Hyundai','Elantra',2020,'Azul',220000,0,s_id),
-      (gen_random_uuid(),'VIN-DEMO-0005','M-0005','Kia','Rio',2016,'Negro',160000,0,s_id),
-      (gen_random_uuid(),'VIN-DEMO-0006','M-0006','Mazda','3',2018,'Plata',230000,0,s_id),
-      (gen_random_uuid(),'VIN-DEMO-0007','M-0007','Ford','Fiesta',2015,'Blanco',140000,0,s_id),
-      (gen_random_uuid(),'VIN-DEMO-0008','M-0008','Chevrolet','Aveo',2014,'Gris',130000,0,s_id),
-      (gen_random_uuid(),'VIN-DEMO-0009','M-0009','Volkswagen','Jetta',2019,'Azul',245000,0,s_id),
-      (gen_random_uuid(),'VIN-DEMO-0010','M-0010','Toyota','Yaris',2017,'Rojo',170000,0,s_id),
-      (gen_random_uuid(),'VIN-DEMO-0011','M-0011','Nissan','Versa',2020,'Blanco',210000,0,s_id),
-      (gen_random_uuid(),'VIN-DEMO-0012','M-0012','Hyundai','Tucson',2018,'Gris',320000,0,s_id),
-      (gen_random_uuid(),'VIN-DEMO-0013','M-0013','Kia','Sportage',2019,'Negro',350000,0,s_id),
-      (gen_random_uuid(),'VIN-DEMO-0014','M-0014','Mazda','CX-5',2018,'Blanco',390000,0,s_id),
-      (gen_random_uuid(),'VIN-DEMO-0015','M-0015','Honda','CR-V',2017,'Gris',380000,0,s_id),
-      (gen_random_uuid(),'VIN-DEMO-0016','M-0016','Toyota','Hilux',2016,'Plata',450000,0,s_id),
-      (gen_random_uuid(),'VIN-DEMO-0017','M-0017','Ford','Ranger',2016,'Azul',430000,0,s_id),
-      (gen_random_uuid(),'VIN-DEMO-0018','M-0018','Chevrolet','Tracker',2020,'Rojo',360000,0,s_id),
-      (gen_random_uuid(),'VIN-DEMO-0019','M-0019','Hyundai','Accent',2015,'Blanco',155000,0,s_id),
-      (gen_random_uuid(),'VIN-DEMO-0020','M-0020','Volkswagen','Gol',2014,'Negro',125000,0,s_id);
+    INSERT INTO ac."Vehicle"("VehicleId","VIN","Placa","Marca","Modelo","Año","Color","Costo","Impuestos","PrecioVenta","StatusId") VALUES
+      (gen_random_uuid(),'VIN-DEMO-0001','M-0001','Toyota','Corolla',2018,'Blanco',180000,ROUND(180000*0.15,2),ROUND(180000*1.25,2),s_id),
+      (gen_random_uuid(),'VIN-DEMO-0002','M-0002','Nissan','Sentra',2019,'Gris',195000,ROUND(195000*0.15,2),ROUND(195000*1.25,2),s_id),
+      (gen_random_uuid(),'VIN-DEMO-0003','M-0003','Honda','Civic',2017,'Rojo',210000,ROUND(210000*0.15,2),ROUND(210000*1.25,2),s_id),
+      (gen_random_uuid(),'VIN-DEMO-0004','M-0004','Hyundai','Elantra',2020,'Azul',220000,ROUND(220000*0.15,2),ROUND(220000*1.25,2),s_id),
+      (gen_random_uuid(),'VIN-DEMO-0005','M-0005','Kia','Rio',2016,'Negro',160000,ROUND(160000*0.15,2),ROUND(160000*1.25,2),s_id),
+      (gen_random_uuid(),'VIN-DEMO-0006','M-0006','Mazda','3',2018,'Plata',230000,ROUND(230000*0.15,2),ROUND(230000*1.25,2),s_id),
+      (gen_random_uuid(),'VIN-DEMO-0007','M-0007','Ford','Fiesta',2015,'Blanco',140000,ROUND(140000*0.15,2),ROUND(140000*1.25,2),s_id),
+      (gen_random_uuid(),'VIN-DEMO-0008','M-0008','Chevrolet','Aveo',2014,'Gris',130000,ROUND(130000*0.15,2),ROUND(130000*1.25,2),s_id),
+      (gen_random_uuid(),'VIN-DEMO-0009','M-0009','Volkswagen','Jetta',2019,'Azul',245000,ROUND(245000*0.15,2),ROUND(245000*1.25,2),s_id),
+      (gen_random_uuid(),'VIN-DEMO-0010','M-0010','Toyota','Yaris',2017,'Rojo',170000,ROUND(170000*0.15,2),ROUND(170000*1.25,2),s_id),
+      (gen_random_uuid(),'VIN-DEMO-0011','M-0011','Nissan','Versa',2020,'Blanco',210000,ROUND(210000*0.15,2),ROUND(210000*1.25,2),s_id),
+      (gen_random_uuid(),'VIN-DEMO-0012','M-0012','Hyundai','Tucson',2018,'Gris',320000,ROUND(320000*0.15,2),ROUND(320000*1.25,2),s_id),
+      (gen_random_uuid(),'VIN-DEMO-0013','M-0013','Kia','Sportage',2019,'Negro',350000,ROUND(350000*0.15,2),ROUND(350000*1.25,2),s_id),
+      (gen_random_uuid(),'VIN-DEMO-0014','M-0014','Mazda','CX-5',2018,'Blanco',390000,ROUND(390000*0.15,2),ROUND(390000*1.25,2),s_id),
+      (gen_random_uuid(),'VIN-DEMO-0015','M-0015','Honda','CR-V',2017,'Gris',380000,ROUND(380000*0.15,2),ROUND(380000*1.25,2),s_id),
+      (gen_random_uuid(),'VIN-DEMO-0016','M-0016','Toyota','Hilux',2016,'Plata',450000,ROUND(450000*0.15,2),ROUND(450000*1.25,2),s_id),
+      (gen_random_uuid(),'VIN-DEMO-0017','M-0017','Ford','Ranger',2016,'Azul',430000,ROUND(430000*0.15,2),ROUND(430000*1.25,2),s_id),
+      (gen_random_uuid(),'VIN-DEMO-0018','M-0018','Chevrolet','Tracker',2020,'Rojo',360000,ROUND(360000*0.15,2),ROUND(360000*1.25,2),s_id),
+      (gen_random_uuid(),'VIN-DEMO-0019','M-0019','Hyundai','Accent',2015,'Blanco',155000,ROUND(155000*0.15,2),ROUND(155000*1.25,2),s_id),
+      (gen_random_uuid(),'VIN-DEMO-0020','M-0020','Volkswagen','Gol',2014,'Negro',125000,ROUND(125000*0.15,2),ROUND(125000*1.25,2),s_id);
   END IF;
 END $$;
+
+-- Asegurar que vehículos existentes VIN-DEMO tengan PrecioVenta/Impuestos calculados si faltan
+UPDATE ac."Vehicle"
+SET "Impuestos" = ROUND("Costo"*0.15,2)
+WHERE "VIN" LIKE 'VIN-DEMO-%' AND COALESCE("Impuestos",0)=0;
+
+UPDATE ac."Vehicle"
+SET "PrecioVenta" = ROUND("Costo"*1.25,2)
+WHERE "VIN" LIKE 'VIN-DEMO-%' AND ("PrecioVenta" IS NULL OR "PrecioVenta"=0);
 
 -- 2) Compras para todos los vehículos demo (1 por vehículo, si falta)
 WITH v AS (

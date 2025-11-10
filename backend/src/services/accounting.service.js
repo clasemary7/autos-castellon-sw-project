@@ -86,16 +86,18 @@ async function postPaymentJournal({ payment, sale, methodAccountId }) {
   });
 }
 
-async function postPurchaseJournal({ purchase }) {
+async function postPurchaseJournal({ purchase, isCredit }) {
   const invAcct = await getSystemAccount('INVENTORY');
   const cashAcct = await getSystemAccount('CASH');
+  const apAcct = isCredit ? await getSystemAccount('AP').catch(()=>null) : null;
+  const creditAccount = isCredit && apAcct ? apAcct : cashAcct;
   return postJournal({
     Fecha: purchase.Fecha,
-    Concepto: 'Compra de vehículo',
+    Concepto: isCredit ? 'Compra de vehículo (crédito)' : 'Compra de vehículo',
     RefType: 'PURCHASE', RefId: purchase.PurchaseId,
     lines: [
       { AccountId: invAcct, Debit: Number(purchase.CostoTotal||0), Credit: 0 },
-      { AccountId: cashAcct, Debit: 0, Credit: Number(purchase.CostoTotal||0) },
+      { AccountId: creditAccount, Debit: 0, Credit: Number(purchase.CostoTotal||0) },
     ],
   });
 }
@@ -123,4 +125,3 @@ module.exports = {
   postPurchaseJournal,
   postExpenseJournal,
 };
-

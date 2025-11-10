@@ -128,3 +128,11 @@ WHERE NOT EXISTS (SELECT 1 FROM ac."Vehicle" WHERE "VIN"='VIN-DEMO-0020');
 
 COMMIT;
 
+-- Calcular PrecioVenta e Impuestos para los VIN-DEMO si faltan
+UPDATE ac."Vehicle"
+SET "Impuestos" = ROUND("Costo"*0.15,2)
+WHERE "VIN" LIKE 'VIN-DEMO-%' AND COALESCE("Impuestos",0)=0;
+
+UPDATE ac."Vehicle"
+SET "PrecioVenta" = ROUND("Costo"*1.25,2)
+WHERE "VIN" LIKE 'VIN-DEMO-%' AND ("PrecioVenta" IS NULL OR "PrecioVenta"=0);
