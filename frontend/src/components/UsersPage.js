@@ -26,9 +26,9 @@ const UsersPage = ({ onBack, onLogout }) => {
   return (
     <div className="page-wrapper">
       <div className="page-header">
-        <button className="link-button" onClick={onBack}>← Menú</button>
+        {/*<button className="link-button" onClick={onBack}>← Menú</button>*/}
         <h2 style={{margin:0}}>Usuarios</h2>
-        <button className="link-button" onClick={onLogout}>Cerrar sesión</button>
+        {/*<button className="link-button" onClick={onLogout}>Cerrar sesión</button>*/}
       </div>
       {error && <div style={{color:'red'}}>{error}</div>}
       <div style={{ display:'flex', gap:16 }}>

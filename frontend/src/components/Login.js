@@ -10,15 +10,12 @@ const Login = ({ onSuccess }) => {
   const handleLogin = async (e) => {
     e.preventDefault();
     try {
-      // Use CRA proxy in development (frontend/package.json -> proxy)
       const response = await axios.post('/login', { username, password });
       const { token, role } = response.data;
-      // Store token and role (e.g., in localStorage for simplicity)
       localStorage.setItem('token', token);
       localStorage.setItem('role', role);
       axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
       console.log('Login successful:', response.data);
-      // Notify parent to navigate to menu
       if (typeof onSuccess === 'function') onSuccess({ role });
     } catch (err) {
       setError('Credenciales inválidas');
@@ -33,7 +30,6 @@ const Login = ({ onSuccess }) => {
         <h2 className="company-name">AUTOS CASTELLÓN</h2>
       </div>
       <div className="right-section">
-        <h2 className="title">INGRESAR</h2>
         <form onSubmit={handleLogin} aria-label="Login form">
           <div className="input-group">
             <span className="icon" aria-hidden="true">👤</span>
@@ -68,7 +64,7 @@ const Login = ({ onSuccess }) => {
           <button type="submit" className="login-button">LOGIN</button>
         </form>
         {error && <p className="error-message">{error}</p>}
-        <a href="#" className="forgot-password">¿Olvidó la contraseña?</a>
+        {/* Enlace de "¿Olvidó la contraseña?" eliminado */}
       </div>
     </div>
   );

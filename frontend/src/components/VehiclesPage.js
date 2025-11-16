@@ -150,16 +150,16 @@ const VehiclesPage = ({ onBack, onLogout }) => {
   return (
     <div className="page-wrapper">
       <div className="page-header">
-        <button className="link-button" onClick={onBack}>← Menú</button>
+        {/*<button className="link-button" onClick={onBack}>← Menú</button>*/}
         <h2 style={{ margin: 0 }}>Inventario de Vehículos</h2>
-        <button className="link-button" onClick={onLogout}>Cerrar sesión</button>
+        {/*<button className="link-button" onClick={onLogout}>Cerrar sesión</button>*/}
       </div>
       {error && <div style={{ color: 'red' }}>{error}</div>}
       {loading ? (
         <div>Cargando...</div>
       ) : (
-        <div style={{ display: 'flex', gap: 20 }}>
-          <div style={{ flex: 1 }}>
+        <div className="page-content">
+          <div className = "table-section">
             <div className="table-wrap">
             <table className="table">
               <thead>
@@ -204,7 +204,7 @@ const VehiclesPage = ({ onBack, onLogout }) => {
             </table>
             </div>
           </div>
-          <div style={{ flex: 1 }}>
+          <div className="form-section">
             <h3>{editingId ? 'Editar Vehículo' : 'Nuevo Vehículo'}</h3>
             <form onSubmit={onSubmit}>
               <div>

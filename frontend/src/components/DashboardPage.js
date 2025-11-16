@@ -34,9 +34,9 @@ const DashboardPage = ({ onBack, onLogout }) => {
   return (
     <div className="page-wrapper">
       <div className="page-header">
-        <button className="link-button" onClick={onBack}>← Menú</button>
+        {/*<button className="link-button" onClick={onBack}>← Menú</button>*/}
         <h2 style={{ margin: 0 }}>Dashboard</h2>
-        <button className="link-button" onClick={onLogout}>Cerrar sesión</button>
+        {/*<button className="link-button" onClick={onLogout}>Cerrar sesión</button>*/}
       </div>
 
       <div style={{ display:'flex', gap:8, marginBottom:12 }}>

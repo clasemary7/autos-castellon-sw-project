@@ -115,9 +115,9 @@ const JournalPage = ({ onBack, onLogout }) => {
   return (
     <div className="page-container">
       <div className="page-header">
-        <button className="btn" onClick={onBack}>Volver</button>
+        {/*<button className="link-button" onClick={onBack}>← Menú</button>*/}
         <h2 style={{ margin: '0 12px' }}>Asientos</h2>
-        <div style={{ flex: 1 }}></div>
+        {/*<button className="link-button" onClick={onLogout}>Cerrar sesión</button>*/}
         <button className="btn danger" onClick={onLogout}>Cerrar sesión</button>
       </div>
       {error && <div className="error">{error}</div>}

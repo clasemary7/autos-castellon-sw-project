@@ -156,9 +156,9 @@ const ExpensesPage = ({ onBack, onLogout }) => {
   return (
     <div className="page-wrapper">
       <div className="page-header">
-        <button className="link-button" onClick={onBack}>← Menú</button>
+        {/*<button className="link-button" onClick={onBack}>← Menú</button>*/}
         <h2 style={{ margin: 0 }}>Gastos</h2>
-        <button className="link-button" onClick={onLogout}>Cerrar sesión</button>
+        {/*<button className="link-button" onClick={onLogout}>Cerrar sesión</button>*/}
       </div>
 
       {error && <div style={{ color: 'red' }}>{error}</div>}
@@ -267,8 +267,8 @@ const ExpensesPage = ({ onBack, onLogout }) => {
                   </tr>
                 </thead>
                 <tbody>
-                  {summary.map(r => (
-                    <tr key={r.vehicleid || 'general'}>
+                  {summary.map((r, index) => (
+                      <tr key={r.vehicleid || `general-${index}`}>
                       <td>{r.vehicleid ? `${r.marca || ''} ${r.modelo || ''}`.trim() : 'General'}</td>
                       <td className="text-right">{r.total}</td>
                     </tr>

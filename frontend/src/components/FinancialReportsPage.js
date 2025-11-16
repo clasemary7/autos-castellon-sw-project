@@ -17,7 +17,7 @@ const FinancialReportsPage = ({ onBack, onLogout }) => {
     catch(e){ setError('No se pudo cargar Estado de Resultados'); }
   }
   async function loadBS() {
-    try { const params={ at }; const r=await axios.get('/reports/balance-sheet/gl',{headers,params}); setBs(r.data); }
+    try { const params={ at }; const r=await axios.get('/reports/balance-sheet',{headers,params}); setBs(r.data); }
     catch(e){ setError('No se pudo cargar Balance General'); }
   }
 
@@ -29,9 +29,9 @@ const FinancialReportsPage = ({ onBack, onLogout }) => {
   return (
     <div className="page-wrapper">
       <div className="page-header">
-        <button className="link-button" onClick={onBack}>← Menú</button>
+        {/*<button className="link-button" onClick={onBack}>← Menú</button>*/}
         <h2 style={{margin:0}}>Reportes Financieros</h2>
-        <button className="link-button" onClick={onLogout}>Cerrar sesión</button>
+        {/*<button className="link-button" onClick={onLogout}>Cerrar sesión</button>*/}
       </div>
       {error && <div style={{color:'red'}}>{error}</div>}
 
@@ -71,10 +71,15 @@ const FinancialReportsPage = ({ onBack, onLogout }) => {
             <div className="table-wrap">
               <table className="table">
                 <tbody>
-                  <tr><th colSpan="2">Totales GL</th></tr>
-                  <tr><td><strong>Activos</strong></td><td className="text-right"><strong>C$ {Number(bs.totals?.assets||0).toLocaleString()}</strong></td></tr>
-                  <tr><td>Pasivos</td><td className="text-right">C$ {Number(bs.totals?.liabilities||bs.liabilities||0).toLocaleString()}</td></tr>
-                  <tr><td>Patrimonio</td><td className="text-right">C$ {Number(bs.totals?.equity||bs.equity||0).toLocaleString()}</td></tr>
+                  <tr><th colSpan="2">Activos</th></tr>
+                  <tr><td>Efectivo</td><td className="text-right">C$ {Number(bs.assets?.cash||0).toLocaleString()}</td></tr>
+                  <tr><td>Cuentas por Cobrar</td><td className="text-right">C$ {Number(bs.assets?.receivables||0).toLocaleString()}</td></tr>
+                  <tr><td>Inventario</td><td className="text-right">C$ {Number(bs.assets?.inventory||0).toLocaleString()}</td></tr>
+                  <tr><td><strong>Total Activos</strong></td><td className="text-right"><strong>C$ {Number(bs.totals?.assets||0).toLocaleString()}</strong></td></tr>
+                  <tr><th colSpan="2">Pasivos</th></tr>
+                  <tr><td>Total Pasivos</td><td className="text-right">C$ {Number(bs.liabilities||0).toLocaleString()}</td></tr>
+                  <tr><th colSpan="2">Patrimonio</th></tr>
+                  <tr><td>Patrimonio</td><td className="text-right">C$ {Number(bs.equity||0).toLocaleString()}</td></tr>
                 </tbody>
               </table>
             </div>
@@ -86,3 +91,4 @@ const FinancialReportsPage = ({ onBack, onLogout }) => {
 };
 
 export default FinancialReportsPage;
+
