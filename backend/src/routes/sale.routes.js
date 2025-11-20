@@ -3,17 +3,19 @@ const { requireRole } = require('../middleware/auth');
 const { createSale, getSale, listSales, addPayment, getSaleBalance } = require('../services/sale.service');
 const { dataSource } = require('../db/data-source');
 const { invoicePDF } = require('../services/pdf.service');
+const { logAction } = require('../services/audit.service');
 
 const router = express.Router();
 
-// Crear venta (Dueño o Vendedor)
-router.post('/', requireRole('Dueño', 'Vendedor'), async (req, res) => {
+// Crear venta (DueA�o o Vendedor)
+router.post('/', requireRole('DueA�o', 'Vendedor'), async (req, res) => {
   try {
     const s = await createSale(req.body);
+    await logAction({ userId: req.user?.id, action: 'CREATE', entity: 'Sale', entityId: s.SaleId, dataAfter: s, ip: req.ip });
     res.status(201).json(s);
   } catch (err) {
     console.error('POST /sales error:', err);
-    res.status(err.status || 400).json({ message: err.message || 'Datos inválidos' });
+    res.status(err.status || 400).json({ message: err.message || 'Datos invA�lidos' });
   }
 });
 
@@ -51,14 +53,22 @@ router.get('/:id/balance', async (req, res) => {
   }
 });
 
-// Registrar pago de venta (Dueño o Contador)
-router.post('/:id/payments', requireRole('Dueño', 'Contador'), async (req, res) => {
+// Registrar pago de venta (DueA�o o Contador)
+router.post('/:id/payments', requireRole('DueA�o', 'Contador'), async (req, res) => {
   try {
     const b = await addPayment(req.params.id, req.body);
+    await logAction({
+      userId: req.user?.id,
+      action: 'SALE_PAYMENT',
+      entity: 'Sale',
+      entityId: req.params.id,
+      dataAfter: { balance: b, payment: req.body },
+      ip: req.ip,
+    });
     res.status(201).json(b);
   } catch (err) {
     console.error('POST /sales/:id/payments error:', err);
-    res.status(err.status || 400).json({ message: err.message || 'Datos inválidos' });
+    res.status(err.status || 400).json({ message: err.message || 'Datos invA�lidos' });
   }
 });
 
@@ -83,3 +93,4 @@ router.get('/:id/invoice.pdf', async (req, res) => {
 });
 
 module.exports = router;
+

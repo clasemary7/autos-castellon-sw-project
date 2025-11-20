@@ -1,5 +1,20 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import axios from 'axios';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  Legend,
+  PieChart,
+  Pie,
+  Cell,
+  LineChart,
+  Line,
+  CartesianGrid,
+} from 'recharts';
 
 function useAuthHeader() {
   const token = localStorage.getItem('token');
@@ -12,7 +27,86 @@ const DashboardPage = ({ onBack, onLogout }) => {
   const [to, setTo] = useState('');
   const [kpis, setKpis] = useState(null);
   const [insights, setInsights] = useState(null);
+  const [trend, setTrend] = useState([]);
+  const [segments, setSegments] = useState(null);
+  const [inventoryStatus, setInventoryStatus] = useState([]);
   const [error, setError] = useState('');
+
+  const trendFormatter = useMemo(() => new Intl.DateTimeFormat('es', { month: 'short', year: 'numeric' }), []);
+  const currencyFormatter = (value) => `C$ ${Number(value || 0).toLocaleString()}`;
+  const percentFormatter = (value) => (value == null ? '-' : `${(value * 100).toFixed(1)}%`);
+  const inventoryColors = {
+    DISPONIBLE: '#1976d2',
+    VENDIDO: '#2e7d32',
+    RESERVADO: '#f9a825',
+  };
+  const getInventoryColor = (status) => inventoryColors[String(status || '').toUpperCase()] || '#607d8b';
+
+  const barData = useMemo(() => {
+    if (!kpis) return [];
+    return [
+      { name: 'Ingresos', value: Number(kpis.revenue || 0), fill: '#1976d2' },
+      { name: 'COGS', value: Number(kpis.cogs || 0), fill: '#f57c00' },
+      { name: 'Gastos', value: Number(kpis.expenses || 0), fill: '#c2185b' },
+      { name: 'Utilidad Neta', value: Number(kpis.netIncome || 0), fill: '#2e7d32' },
+    ];
+  }, [kpis]);
+
+  const pieData = useMemo(() => {
+    if (!kpis) return [];
+    const revenue = Number(kpis.revenue || 0);
+    const expenses = Number(kpis.expenses || 0);
+    const cogs = Number(kpis.cogs || 0);
+    const grossProfit = Number(kpis.grossProfit || 0);
+    const net = Number(kpis.netIncome || 0);
+    const other = Math.max(grossProfit - net, 0);
+    return [
+      { name: 'COGS', value: cogs > 0 ? cogs : 0, color: '#ff9800' },
+      { name: 'Gastos', value: expenses > 0 ? expenses : 0, color: '#c62828' },
+      { name: 'Utilidad Neta', value: net > 0 ? net : 0, color: '#2e7d32' },
+      { name: 'Otros', value: other > 0 ? other : 0, color: '#6d4c41' },
+      { name: 'Ingresos restantes', value: Math.max(revenue - cogs - expenses - other, 0), color: '#1565c0' },
+    ].filter(item => item.value > 0);
+  }, [kpis]);
+
+  const trendChartData = useMemo(() => {
+    if (!trend?.length) return [];
+    return trend.map(row => {
+      const d = new Date(row.month);
+      const label = Number.isNaN(d.getTime()) ? row.label : trendFormatter.format(d);
+      return {
+        ...row,
+        displayLabel: label,
+      };
+    });
+  }, [trend, trendFormatter]);
+
+  const inventoryBarData = useMemo(() => {
+    if (!inventoryStatus || !inventoryStatus.length) return [];
+    const acc = { name: 'Inventario' };
+    inventoryStatus.forEach(item => {
+      acc[item.name] = Number(item.count || 0);
+    });
+    return [acc];
+  }, [inventoryStatus]);
+
+  const inventoryKeys = useMemo(() => {
+    if (!inventoryStatus) return [];
+    const seen = new Set();
+    const list = [];
+    inventoryStatus.forEach(item => {
+      if (!seen.has(item.name)) {
+        seen.add(item.name);
+        list.push(item.name);
+      }
+    });
+    return list;
+  }, [inventoryStatus]);
+
+  const topSellers = useMemo(() => (segments?.sellers || []).slice(0, 5), [segments]);
+  const saleTypeCards = segments?.saleTypes || [];
+  const comparatives = insights?.comparatives || [];
+  const recommendations = insights?.recommendations || [];
 
   async function load() {
     setError('');
@@ -20,12 +114,20 @@ const DashboardPage = ({ onBack, onLogout }) => {
       const params = {};
       if (from) params.from = from;
       if (to) params.to = to;
-      const res = await axios.get('/dashboard/kpis', { headers, params });
-      setKpis(res.data);
-      const ins = await axios.get('/dashboard/insights', { headers, params });
-      setInsights(ins.data);
+      const [kpiRes, insightRes, trendRes, segmentRes, inventoryRes] = await Promise.all([
+        axios.get('/dashboard/kpis', { headers, params }),
+        axios.get('/dashboard/insights', { headers, params }),
+        axios.get('/dashboard/trends', { headers, params }),
+        axios.get('/dashboard/segments', { headers, params }),
+        axios.get('/dashboard/inventory-status', { headers, params }),
+      ]);
+      setKpis(kpiRes.data);
+      setInsights(insightRes.data);
+      setTrend(trendRes.data?.rows || []);
+      setSegments(segmentRes.data || null);
+      setInventoryStatus(inventoryRes.data?.items || []);
     } catch (e) {
-      setError('No se pudieron cargar KPIs');
+      setError('No se pudieron cargar los datos del dashboard');
     }
   }
 
@@ -86,6 +188,156 @@ const DashboardPage = ({ onBack, onLogout }) => {
           })()}
         </div>
       )}
+      {kpis && (
+        <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(280px, 1fr))', gap:16, marginTop:16 }}>
+          <div className="menu-item" style={{ minHeight:300 }}>
+            <strong style={{ display:'block', marginBottom:8 }}>Barras comparativas</strong>
+            <div style={{ width:'100%', height:240 }}>
+              <ResponsiveContainer>
+                <BarChart data={barData} margin={{ top:10, right:10, bottom:5, left:0 }}>
+                  <XAxis dataKey="name" />
+                  <YAxis />
+                  <Tooltip formatter={(value) => `C$ ${Number(value).toLocaleString()}`} />
+                  <Legend />
+                  <Bar dataKey="value" name="Monto">
+                    {barData.map((entry, index) => (
+                      <Cell key={`bar-${entry.name}-${index}`} fill={entry.fill} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+          <div className="menu-item" style={{ minHeight:300 }}>
+            <strong style={{ display:'block', marginBottom:8 }}>Distribuci&oacute;n resultados</strong>
+            <div style={{ width:'100%', height:240 }}>
+              <ResponsiveContainer>
+                <PieChart>
+                  <Pie
+                    data={pieData.length ? pieData : [{ name: 'Sin datos', value: 1, color: '#b0bec5' }]}
+                    dataKey="value"
+                    nameKey="name"
+                    outerRadius={80}
+                    label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                  >
+                    {(pieData.length ? pieData : [{ color: '#b0bec5' }]).map((entry, idx) => (
+                      <Cell key={`pie-${entry.name || 'void'}-${idx}`} fill={entry.color} />
+                    ))}
+                  </Pie>
+                  <Tooltip formatter={(value, name) => [`C$ ${Number(value).toLocaleString()}`, name]} />
+                  <Legend />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {trendChartData.length > 0 && (
+        <div className="menu-item" style={{ marginTop:16 }}>
+          <strong style={{ display:'block', marginBottom:8 }}>Tendencia mensual (Ingresos vs Gastos vs Utilidad)</strong>
+          <div style={{ width:'100%', height:280 }}>
+            <ResponsiveContainer>
+              <LineChart data={trendChartData}>
+                <CartesianGrid strokeDasharray="3 3" />
+                <XAxis dataKey="displayLabel" />
+                <YAxis />
+                <Tooltip formatter={(value, name) => [currencyFormatter(value), name]} />
+                <Legend />
+                <Line type="monotone" dataKey="revenue" name="Ingresos" stroke="#1976d2" strokeWidth={2} />
+                <Line type="monotone" dataKey="expenses" name="Gastos" stroke="#c62828" strokeWidth={2} />
+                <Line type="monotone" dataKey="netIncome" name="Utilidad neta" stroke="#2e7d32" strokeWidth={2} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      )}
+
+      {inventoryBarData.length > 0 && (
+        <div className="menu-item" style={{ marginTop:16 }}>
+          <strong style={{ display:'block', marginBottom:8 }}>Estado del inventario</strong>
+          <div style={{ width:'100%', height:260 }}>
+            <ResponsiveContainer>
+              <BarChart data={inventoryBarData}>
+                <XAxis dataKey="name" />
+                <YAxis allowDecimals={false} />
+                <Tooltip formatter={(value) => Number(value).toLocaleString()} />
+                <Legend />
+                {inventoryKeys.map((key) => (
+                  <Bar key={key} dataKey={key} stackId="inv" fill={getInventoryColor(key)} />
+                ))}
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      )}
+
+      {saleTypeCards.length > 0 && (
+        <div style={{ marginTop:16 }}>
+          <h3 style={{ marginTop:0, textAlign:'left' }}>Segmentaci&oacute;n por tipo de venta</h3>
+          <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(180px, 1fr))', gap:12 }}>
+            {saleTypeCards.map((type) => (
+              <div key={type.id || type.name} className="menu-item" style={{ textAlign:'left' }}>
+                <strong>{type.name}</strong>
+                <div>Ventas: {Number(type.count || 0).toLocaleString()}</div>
+                <div>Ingresos: {currencyFormatter(type.total)}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {topSellers.length > 0 && (
+        <div style={{ marginTop:16 }}>
+          <h3 style={{ marginTop:0, textAlign:'left' }}>Top vendedores</h3>
+          <div className="menu-item">
+            <table style={{ width:'100%', borderCollapse:'collapse' }}>
+              <thead>
+                <tr>
+                  <th style={{ textAlign:'left', padding:'4px 8px' }}>Vendedor</th>
+                  <th style={{ textAlign:'right', padding:'4px 8px' }}>Ventas</th>
+                  <th style={{ textAlign:'right', padding:'4px 8px' }}>Ingresos</th>
+                </tr>
+              </thead>
+              <tbody>
+                {topSellers.map((seller) => (
+                  <tr key={seller.id || seller.name}>
+                    <td style={{ padding:'4px 8px' }}>{seller.name}</td>
+                    <td style={{ padding:'4px 8px', textAlign:'right' }}>{Number(seller.count || 0).toLocaleString()}</td>
+                    <td style={{ padding:'4px 8px', textAlign:'right' }}>{currencyFormatter(seller.total)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {comparatives.length > 0 && (
+        <div className="menu-item" style={{ marginTop:16 }}>
+          <strong>Comparativo vs. periodo anterior</strong>
+          <table style={{ width:'100%', borderCollapse:'collapse', marginTop:8 }}>
+            <thead>
+              <tr>
+                <th style={{ textAlign:'left', padding:'4px 8px' }}>KPI</th>
+                <th style={{ textAlign:'right', padding:'4px 8px' }}>Actual</th>
+                <th style={{ textAlign:'right', padding:'4px 8px' }}>Anterior</th>
+                <th style={{ textAlign:'right', padding:'4px 8px' }}>% cambio</th>
+              </tr>
+            </thead>
+            <tbody>
+              {comparatives.map((item) => (
+                <tr key={item.key}>
+                  <td style={{ padding:'4px 8px' }}>{item.label}</td>
+                  <td style={{ padding:'4px 8px', textAlign:'right' }}>{currencyFormatter(item.current)}</td>
+                  <td style={{ padding:'4px 8px', textAlign:'right' }}>{item.previous == null ? '-' : currencyFormatter(item.previous)}</td>
+                  <td style={{ padding:'4px 8px', textAlign:'right' }}>{percentFormatter(item.changePct)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <div style={{ marginTop: 12 }}>
         <button className="btn" onClick={async ()=>{
@@ -98,11 +350,11 @@ const DashboardPage = ({ onBack, onLogout }) => {
           }catch(e){ setError('No se pudo exportar Excel de KPIs'); }
         }}>Exportar KPIs (Excel)</button>
       </div>
-      {insights && insights.recommendations && (
+      {recommendations.length > 0 && (
         <div style={{ textAlign:'left', marginTop: 16 }}>
           <h3>Recomendaciones</h3>
           <ul>
-            {insights.recommendations.map((r, idx) => (
+            {recommendations.map((r, idx) => (
               <li key={idx}>{r}</li>
             ))}
           </ul>

@@ -136,4 +136,51 @@ SELECT gen_random_uuid(), v."VehicleId", CURRENT_DATE - INTERVAL '2 day', 1500, 
 FROM ac."Vehicle" v WHERE v."VIN" LIKE 'VIN-DEMO-%'
   AND NOT EXISTS (SELECT 1 FROM ac."Expense" e WHERE e."VehicleId"=v."VehicleId" AND e."Monto"=1500);
 
+-- Asientos contables demo para mostrar pasivos (compra a crédito y pago posterior)
+WITH cfg AS (
+  SELECT
+    (SELECT "AccountId" FROM ac."Account" WHERE "Code"='1400') AS inv,
+    (SELECT "AccountId" FROM ac."Account" WHERE "Code"='2000') AS ap
+),
+need_credit AS (
+  SELECT * FROM cfg
+  WHERE inv IS NOT NULL AND ap IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM ac."JournalEntry" WHERE "Concepto"='Seed compra credito demo')
+),
+j_credit AS (
+  INSERT INTO ac."JournalEntry"("Fecha","Concepto","RefType")
+  SELECT now(), 'Seed compra credito demo', 'PURCHASE'
+  FROM need_credit
+  RETURNING "JournalId"
+)
+INSERT INTO ac."JournalLine"("JournalId","AccountId","Debit","Credit","Nota")
+SELECT j_credit."JournalId", need_credit.inv, 95000.00, 0, 'Inventario'
+FROM j_credit CROSS JOIN need_credit
+UNION ALL
+SELECT j_credit."JournalId", need_credit.ap, 0, 95000.00, 'CxP Proveedores'
+FROM j_credit CROSS JOIN need_credit;
+
+WITH cfg AS (
+  SELECT
+    (SELECT "AccountId" FROM ac."Account" WHERE "Code"='2000') AS ap,
+    (SELECT "AccountId" FROM ac."Account" WHERE "Code"='1200') AS bank
+),
+need_pay AS (
+  SELECT * FROM cfg
+  WHERE ap IS NOT NULL AND bank IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM ac."JournalEntry" WHERE "Concepto"='Seed pago proveedores demo')
+),
+j_pay AS (
+  INSERT INTO ac."JournalEntry"("Fecha","Concepto","RefType")
+  SELECT now(), 'Seed pago proveedores demo', 'PURCHASE_PAYMENT'
+  FROM need_pay
+  RETURNING "JournalId"
+)
+INSERT INTO ac."JournalLine"("JournalId","AccountId","Debit","Credit","Nota")
+SELECT j_pay."JournalId", need_pay.ap, 35000.00, 0, 'Pago parcial CxP'
+FROM j_pay CROSS JOIN need_pay
+UNION ALL
+SELECT j_pay."JournalId", need_pay.bank, 0, 35000.00, 'Salida banco'
+FROM j_pay CROSS JOIN need_pay;
+
 COMMIT;

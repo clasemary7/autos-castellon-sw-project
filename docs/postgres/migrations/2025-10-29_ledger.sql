@@ -45,6 +45,20 @@ CREATE TABLE IF NOT EXISTS ac."User" (
   "CreatedAt" TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS ac."AuditLog" (
+  "AuditLogId" BIGSERIAL PRIMARY KEY,
+  "UserId" UUID NULL REFERENCES ac."User"("UserId"),
+  "Action" VARCHAR(50) NOT NULL,
+  "Entity" VARCHAR(50) NOT NULL,
+  "EntityId" VARCHAR(100),
+  "DataBefore" JSONB,
+  "DataAfter" JSONB,
+  "Ip" VARCHAR(64),
+  "CreatedAt" TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS "IX_AuditLog_CreatedAt" ON ac."AuditLog"("CreatedAt");
+
+
 CREATE TABLE IF NOT EXISTS ac."Client" (
   "ClientId" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   "Name" VARCHAR(120) NOT NULL,
@@ -169,7 +183,7 @@ INSERT INTO ac."Account"("Code","Name","Type") VALUES
   ('1200','Banco', 'ASSET'),
   ('1300','Cuentas por Cobrar', 'ASSET'),
   ('1400','Inventario Vehículos', 'ASSET'),
-  ('2100','Cuentas por Pagar', 'LIABILITY'),
+  ('2000','Cuentas por Pagar', 'LIABILITY'),
   ('3100','Patrimonio', 'EQUITY'),
   ('4100','Ingresos por Ventas', 'REVENUE'),
   ('5100','Costo de Ventas', 'COGS'),
@@ -182,7 +196,13 @@ ON CONFLICT ("Code") DO NOTHING;
 
 INSERT INTO ac."SystemAccount"("Key","AccountId")
 SELECT k, a."AccountId" FROM (
-  VALUES ('CASH','1100'),('BANK','1200'),('AR','1300'),('INVENTORY','1400'),('REVENUE','4100'),('COGS','5100')
+  VALUES ('CASH','1100'),
+         ('BANK','1200'),
+         ('AR','1300'),
+         ('INVENTORY','1400'),
+         ('REVENUE','4100'),
+         ('COGS','5100'),
+         ('AP','2000')
 ) m(k,code)
 JOIN ac."Account" a ON a."Code"=m.code
 ON CONFLICT ("Key") DO NOTHING;
@@ -365,5 +385,31 @@ SELECT (SELECT "JournalId" FROM j), a."AccountId",
        CASE WHEN a."Code"='1100' THEN 180000.00 ELSE 0 END,
        'Seed compra'
 FROM ac."Account" a WHERE a."Code" IN ('1400','1100');
+
+-- Compra a crédito 95,000 (inv contra cuentas por pagar)
+WITH j AS (
+  INSERT INTO ac."JournalEntry"("Fecha","Concepto","RefType")
+  VALUES (now(), 'Compra demo credito proveedores', 'PURCHASE') RETURNING "JournalId"
+)
+INSERT INTO ac."JournalLine"("JournalId","AccountId","Debit","Credit","Nota")
+SELECT (SELECT "JournalId" FROM j), a."AccountId",
+       CASE WHEN a."Code"='1400' THEN 95000.00 ELSE 0 END,
+       CASE WHEN a."Code"='2000' THEN 95000.00 ELSE 0 END,
+       'Seed compra credito'
+FROM ac."Account" a WHERE a."Code" IN ('1400','2000');
+
+-- Pago parcial a proveedores 35,000 (reduce pasivo con banco)
+WITH j AS (
+  INSERT INTO ac."JournalEntry"("Fecha","Concepto","RefType")
+  VALUES (now(), 'Pago parcial proveedores demo', 'PURCHASE_PAYMENT') RETURNING "JournalId"
+)
+INSERT INTO ac."JournalLine"("JournalId","AccountId","Debit","Credit","Nota")
+SELECT (SELECT "JournalId" FROM j), a."AccountId",
+       CASE WHEN a."Code"='2000' THEN 35000.00 ELSE 0 END,
+       CASE WHEN a."Code"='1200' THEN 35000.00 ELSE 0 END,
+       'Seed pago proveedores'
+FROM ac."Account" a WHERE a."Code" IN ('2000','1200');
+
+
 
 COMMIT;

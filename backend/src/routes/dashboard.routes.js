@@ -3,6 +3,40 @@ const { dataSource } = require('../db/data-source');
 
 const router = express.Router();
 
+function buildSaleWhere(query, alias = 's') {
+  const parts = ['1=1'];
+  const params = [];
+  if (query.from) {
+    params.push(query.from);
+    parts.push(`${alias}."Fecha" >= $${params.length}`);
+  }
+  if (query.to) {
+    params.push(query.to);
+    parts.push(`${alias}."Fecha" <= $${params.length}`);
+  }
+  return { clause: parts.join(' AND '), params };
+}
+
+function parseRange(from, to, months = 6) {
+  const end = to ? new Date(to) : new Date();
+  end.setHours(23, 59, 59, 999);
+  let start;
+  if (from) {
+    start = new Date(from);
+  } else {
+    start = new Date(end);
+    start.setDate(1);
+    start.setMonth(start.getMonth() - (months - 1));
+  }
+  start.setHours(0, 0, 0, 0);
+  return { start, end };
+}
+
+function pctChange(current, previous) {
+  if (previous == null || previous === 0) return null;
+  return (current - previous) / previous;
+}
+
 router.get('/kpis', async (req, res) => {
   try {
     const { from, to } = req.query;
@@ -118,11 +152,22 @@ router.get('/insights', async (req, res) => {
 
     // KPIs prev period for trend
     let revenuePrev = null;
+    let cogsPrev = null;
+    let expensesPrev = null;
     if (p.prevFrom && p.prevTo) {
       const pv = [p.prevFrom, p.prevTo];
       revenuePrev = Number((await dataSource.query('SELECT COALESCE(SUM(s."Precio"),0) AS rev FROM ac."Sale" s WHERE s."Fecha" >= $1 AND s."Fecha" <= $2', pv))[0]?.rev || 0);
+      cogsPrev = Number((await dataSource.query(`
+        SELECT COALESCE(SUM(v."Costo"),0) AS cogs
+        FROM ac."Sale" s
+        JOIN ac."Vehicle" v ON v."VehicleId" = s."VehicleId"
+        WHERE s."Fecha" >= $1 AND s."Fecha" <= $2
+      `, pv))[0]?.cogs || 0);
+      expensesPrev = Number((await dataSource.query('SELECT COALESCE(SUM(e."Monto"),0) AS exp FROM ac."Expense" e WHERE e."Fecha" >= $1 AND e."Fecha" <= $2', pv))[0]?.exp || 0);
     }
     const revGrowth = (revenuePrev != null && revenuePrev > 0) ? (revenue - revenuePrev) / revenuePrev : null;
+    const gpPrev = (revenuePrev ?? 0) - (cogsPrev ?? 0);
+    const netPrev = gpPrev - (expensesPrev ?? 0);
 
     // Inventory days/rotation
     const daysRows = await dataSource.query(`
@@ -156,6 +201,14 @@ router.get('/insights', async (req, res) => {
       if (revGrowth > 0.1) recs.push('Ingresos crecieron >10%: considera reinvertir en stock de alta rotación.');
     }
 
+    const comparatives = [
+      { key: 'revenue', label: 'Ingresos', current: revenue, previous: revenuePrev, changePct: pctChange(revenue, revenuePrev) },
+      { key: 'cogs', label: 'Costo de ventas', current: cogs, previous: cogsPrev, changePct: pctChange(cogs, cogsPrev) },
+      { key: 'expenses', label: 'Gastos operativos', current: expenses, previous: expensesPrev, changePct: pctChange(expenses, expensesPrev) },
+      { key: 'gross', label: 'Utilidad bruta', current: gp, previous: gpPrev, changePct: pctChange(gp, gpPrev) },
+      { key: 'net', label: 'Utilidad neta', current: net, previous: netPrev, changePct: pctChange(net, netPrev) },
+    ];
+
     res.json({
       inputs: { from, to, prevFrom: p.prevFrom, prevTo: p.prevTo },
       kpis: {
@@ -163,8 +216,10 @@ router.get('/insights', async (req, res) => {
         grossMarginPct: gmPct, expenseRatio: expRatio, cashIn,
         avgDaysInInventory: avgDays, rotationPerYear: rotation,
         revenuePrev, revenueGrowthPct: revGrowth,
+        cogsPrev, expensesPrev, grossProfitPrev: gpPrev, netIncomePrev: netPrev,
       },
       recommendations: recs,
+      comparatives,
     });
   } catch (err) {
     console.error('GET /dashboard/insights error:', err);
@@ -225,6 +280,126 @@ router.get('/kpis/xlsx', async (req, res) => {
     sendWorkbook(res, wb, 'dashboard-kpis.xlsx');
   } catch (err) {
     console.error('GET /dashboard/kpis/xlsx error:', err);
+    res.status(500).json({ message: 'Error interno' });
+  }
+});
+
+router.get('/trends', async (req, res) => {
+  try {
+    const months = Math.max(parseInt(req.query.months, 10) || 6, 1);
+    const { start, end } = parseRange(req.query.from, req.query.to, months);
+    const params = [start.toISOString(), end.toISOString()];
+    const trendRows = await dataSource.query(`
+      SELECT date_trunc('month', j."Fecha")::date AS month,
+             SUM(CASE WHEN a."Type"='REVENUE' THEN COALESCE(l."Credit",0) - COALESCE(l."Debit",0) ELSE 0 END) AS revenue,
+             SUM(CASE WHEN a."Type"='COGS' THEN COALESCE(l."Debit",0) - COALESCE(l."Credit",0) ELSE 0 END) AS cogs,
+             SUM(CASE WHEN a."Type"='EXPENSE' THEN COALESCE(l."Debit",0) - COALESCE(l."Credit",0) ELSE 0 END) AS expenses
+      FROM ac."JournalLine" l
+      JOIN ac."JournalEntry" j ON j."JournalId" = l."JournalId"
+      JOIN ac."Account" a ON a."AccountId" = l."AccountId"
+      WHERE j."Fecha" >= $1 AND j."Fecha" <= $2
+      GROUP BY 1
+      ORDER BY 1
+    `, params);
+
+    const saleRows = await dataSource.query(`
+      SELECT date_trunc('month', s."Fecha")::date AS month,
+             COUNT(*)::int AS sales
+      FROM ac."Sale" s
+      WHERE s."Fecha" >= $1 AND s."Fecha" <= $2
+      GROUP BY 1
+    `, params);
+
+    const saleMap = new Map();
+    saleRows.forEach((row) => {
+      const key = new Date(row.month).toISOString().slice(0, 7);
+      saleMap.set(key, Number(row.sales || 0));
+    });
+
+    const rows = trendRows.map((row) => {
+      const d = new Date(row.month);
+      const key = d.toISOString().slice(0, 7);
+      const revenue = Number(row.revenue || 0);
+      const cogs = Number(row.cogs || 0);
+      const expenses = Number(row.expenses || 0);
+      const netIncome = revenue - cogs - expenses;
+      return {
+        month: d.toISOString().slice(0, 10),
+        label: key,
+        revenue,
+        expenses,
+        cogs,
+        netIncome,
+        sales: saleMap.get(key) || 0,
+      };
+    });
+
+    res.json({
+      from: start.toISOString().slice(0, 10),
+      to: end.toISOString().slice(0, 10),
+      rows,
+    });
+  } catch (err) {
+    console.error('GET /dashboard/trends error:', err);
+    res.status(500).json({ message: 'Error interno' });
+  }
+});
+
+router.get('/segments', async (req, res) => {
+  try {
+    const { clause, params } = buildSaleWhere(req.query);
+    const typeRows = await dataSource.query(`
+      SELECT st."Name" AS name, st."TypeId" AS id,
+             COUNT(*)::int AS count,
+             COALESCE(SUM(s."Precio"),0) AS total
+      FROM ac."Sale" s
+      JOIN ac."SaleType" st ON st."TypeId" = s."TypeId"
+      WHERE ${clause}
+      GROUP BY st."TypeId", st."Name"
+      ORDER BY total DESC
+    `, params);
+    const sellerRows = await dataSource.query(`
+      SELECT COALESCE(u."Username",'Sin asignar') AS name,
+             s."VendedorId" AS id,
+             COUNT(*)::int AS count,
+             COALESCE(SUM(s."Precio"),0) AS total
+      FROM ac."Sale" s
+      LEFT JOIN ac."User" u ON u."UserId" = s."VendedorId"
+      WHERE ${clause}
+      GROUP BY s."VendedorId", u."Username"
+      ORDER BY total DESC
+    `, params);
+    res.json({ saleTypes: typeRows, sellers: sellerRows });
+  } catch (err) {
+    console.error('GET /dashboard/segments error:', err);
+    res.status(500).json({ message: 'Error interno' });
+  }
+});
+
+router.get('/inventory-status', async (req, res) => {
+  try {
+    const parts = ['1=1'];
+    const vals = [];
+    if (req.query.from) {
+      vals.push(req.query.from);
+      parts.push(`v."FechaIngreso" >= $${vals.length}`);
+    }
+    if (req.query.to) {
+      vals.push(req.query.to);
+      parts.push(`v."FechaIngreso" <= $${vals.length}`);
+    }
+    const rows = await dataSource.query(`
+      SELECT vs."Name" AS name,
+             COUNT(*)::int AS count
+      FROM ac."Vehicle" v
+      JOIN ac."VehicleStatus" vs ON vs."StatusId" = v."StatusId"
+      WHERE ${parts.join(' AND ')}
+      GROUP BY vs."Name"
+      ORDER BY vs."Name"
+    `, vals);
+    res.json({ items: rows });
+  } catch (err) {
+    console.error('GET /dashboard/inventory-status error:', err);
     res.status(500).json({ message: 'Error interno' });
   }
 });

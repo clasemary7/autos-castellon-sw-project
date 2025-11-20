@@ -8,6 +8,7 @@ const {
   summarizeByVehicle,
 } = require('../services/expense.service');
 const { requireRole } = require('../middleware/auth');
+const { logAction } = require('../services/audit.service');
 
 const router = express.Router();
 
@@ -24,7 +25,7 @@ router.get('/', async (req, res) => {
   }
 });
 
-// Totales por vehículo
+// Totales por vehA-culo
 router.get('/summary/by-vehicle', async (req, res) => {
   try {
     const { from, to, categoryId } = req.query;
@@ -47,32 +48,45 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// Crear gasto: Dueño o Contador
-router.post('/', requireRole('Dueño', 'Contador'), async (req, res) => {
+// Crear gasto: DueA�o o Contador
+router.post('/', requireRole('DueA�o', 'Contador'), async (req, res) => {
   try {
     const e = await createExpense(req.body);
+    await logAction({ userId: req.user?.id, action: 'CREATE', entity: 'Expense', entityId: e.ExpenseId, dataAfter: e, ip: req.ip });
     res.status(201).json(e);
   } catch (err) {
     console.error('POST /expenses error:', err);
-    res.status(400).json({ message: 'Datos inválidos' });
+    res.status(400).json({ message: 'Datos invA�lidos' });
   }
 });
 
-// Actualizar: Dueño o Contador
-router.put('/:id', requireRole('Dueño', 'Contador'), async (req, res) => {
+// Actualizar: DueA�o o Contador
+router.put('/:id', requireRole('DueA�o', 'Contador'), async (req, res) => {
   try {
+    const before = await getExpense(req.params.id);
     const e = await updateExpense(req.params.id, req.body);
+    await logAction({
+      userId: req.user?.id,
+      action: 'UPDATE',
+      entity: 'Expense',
+      entityId: req.params.id,
+      dataBefore: before,
+      dataAfter: e,
+      ip: req.ip,
+    });
     res.json(e);
   } catch (err) {
     console.error('PUT /expenses/:id error:', err);
-    res.status(400).json({ message: 'Datos inválidos' });
+    res.status(400).json({ message: 'Datos invA�lidos' });
   }
 });
 
-// Eliminar: Dueño
-router.delete('/:id', requireRole('Dueño'), async (req, res) => {
+// Eliminar: DueA�o
+router.delete('/:id', requireRole('DueA�o'), async (req, res) => {
   try {
+    const before = await getExpense(req.params.id);
     await removeExpense(req.params.id);
+    await logAction({ userId: req.user?.id, action: 'DELETE', entity: 'Expense', entityId: req.params.id, dataBefore: before, ip: req.ip });
     res.status(204).end();
   } catch (err) {
     console.error('DELETE /expenses/:id error:', err);
@@ -81,3 +95,4 @@ router.delete('/:id', requireRole('Dueño'), async (req, res) => {
 });
 
 module.exports = router;
+

@@ -11,6 +11,7 @@ import JournalPage from './components/JournalPage';
 import PurchasePage from './components/PurchasePage';
 import UsersPage from './components/UsersPage';
 import ClientsPage from './components/ClientsPage';
+import AuditLogPage from './components/AuditLogPage';
 
 import './App.css';
 import { useSidebar } from './components/hooks/useSidebar';
@@ -28,6 +29,7 @@ function App() {
   const [purchaseKey, setPurchaseKey] = useState(0);
   const [usersKey, setUsersKey] = useState(0);
   const [clientsKey, setClientsKey] = useState(0);
+  const [auditKey, setAuditKey] = useState(0);
 
   const { isOpen, isMobile, toggleSidebar } = useSidebar();
 
@@ -71,6 +73,7 @@ function App() {
         onOpenPurchases={() => { setPurchaseKey(Date.now()); setView('purchases'); }}
         onOpenUsers={() => { setUsersKey(Date.now()); setView('users'); }}
         onOpenClients={() => { setClientsKey(Date.now()); setView('clients'); }}
+        onOpenAuditLog={() => { setAuditKey(Date.now()); setView('audit'); }}
         onLogout={handleLogout}
 
         isOpen={isOpen}
@@ -111,6 +114,10 @@ function App() {
 
         {view === 'clients' && (
           <ClientsPage key={clientsKey} onLogout={handleLogout} />
+        )}
+
+        {view === 'audit' && (
+          <AuditLogPage key={auditKey} onLogout={handleLogout} />
         )}
       </div>
     </div>

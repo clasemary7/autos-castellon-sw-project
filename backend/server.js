@@ -4,7 +4,7 @@ const cors = require('cors');
 const jwt = require('jsonwebtoken');
 const { dataSource } = require('./src/db/data-source');
 const { validateCredentials, findUserById } = require('./src/services/auth.service');
-const { authenticateJWT } = require('./src/middleware/auth');
+const { authenticateJWT, requireRole } = require('./src/middleware/auth');
 const vehicleRoutes = require('./src/routes/vehicle.routes');
 const expenseRoutes = require('./src/routes/expense.routes');
 const catalogRoutes = require('./src/routes/catalog.routes');
@@ -15,6 +15,7 @@ const reportRoutes = require('./src/routes/report.routes');
 const dashboardRoutes = require('./src/routes/dashboard.routes');
 const journalRoutes = require('./src/routes/journal.routes');
 const clientRoutes = require('./src/routes/client.routes');
+const auditRoutes = require('./src/routes/audit.routes');
 
 const app = express();
 const PORT = 5000; // Use 5000 to avoid conflict with React
@@ -71,7 +72,18 @@ dataSource
     app.use('/purchases', authenticateJWT, purchaseRoutes);
     app.use('/sales', authenticateJWT, saleRoutes);
     app.use('/clients', authenticateJWT, clientRoutes);
-    app.use('/reports', authenticateJWT, reportRoutes);
+    app.use(
+      '/audit-log',
+      authenticateJWT,
+      requireRole('Dueño', 'DueAño', 'Contador'),
+      auditRoutes
+    );
+    app.use(
+      '/reports',
+      authenticateJWT,
+      requireRole('Dueño', 'DueAño', 'Contador'),
+      reportRoutes
+    );
     app.use('/dashboard', authenticateJWT, dashboardRoutes);
     app.use('/journal', authenticateJWT, journalRoutes);
     app.listen(PORT, () => {

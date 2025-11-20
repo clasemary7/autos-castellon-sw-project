@@ -5,6 +5,333 @@ const { workbookFromTable, sendWorkbook } = require('../services/excel.service')
 
 const router = express.Router();
 
+function sum(arr) {
+  return arr.reduce((total, item) => total + Number(item || 0), 0);
+}
+
+function normalizeAmount(type, debit, credit) {
+  const d = Number(debit || 0);
+  const c = Number(credit || 0);
+  if (type === 'ASSET' || type === 'COGS' || type === 'EXPENSE') return d - c;
+  return c - d;
+}
+
+function buildDateWhere(alias, from, to) {
+  const vals = [];
+  let clause = '1=1';
+  if (from) {
+    vals.push(from);
+    clause += ` AND ${alias}."Fecha" >= $${vals.length}`;
+  }
+  if (to) {
+    vals.push(to);
+    clause += ` AND ${alias}."Fecha" <= $${vals.length}`;
+  }
+  return { clause, vals };
+}
+
+function buildIncomeQuery({ from, to, clientId, sellerId }) {
+  const { clause, vals } = buildDateWhere('j', from, to);
+  let where = clause;
+  let saleJoin = '';
+  if (clientId || sellerId) {
+    saleJoin = 'LEFT JOIN ac."Sale" s ON s."SaleId" = j."RefId" AND j."RefType" = \'SALE\'';
+    if (clientId) {
+      vals.push(clientId);
+      where += ` AND (j."RefType" <> 'SALE' OR s."ClientId" = $${vals.length})`;
+    }
+    if (sellerId) {
+      vals.push(sellerId);
+      where += ` AND (j."RefType" <> 'SALE' OR s."VendedorId" = $${vals.length})`;
+    }
+  }
+  return { where, vals, saleJoin };
+}
+
+function toIsoDay(value) {
+  if (!value) return null;
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toISOString().slice(0, 10);
+}
+
+function previousRange(from, to) {
+  const start = toIsoDay(from);
+  const end = toIsoDay(to);
+  if (!start || !end) return null;
+  const startDate = new Date(start);
+  const endDate = new Date(end);
+  const diff = endDate.getTime() - startDate.getTime();
+  const prevTo = new Date(startDate.getTime() - 24 * 3600 * 1000);
+  const prevFrom = new Date(prevTo.getTime() - diff);
+  return { from: prevFrom.toISOString().slice(0, 10), to: prevTo.toISOString().slice(0, 10) };
+}
+
+const incomeBucketConfig = {
+  revenue: {
+    core: { label: 'Ingresos principales', matcher: /^400/ },
+    financial: { label: 'Ingresos financieros', matcher: /^410/ },
+    other: { label: 'Otros ingresos', matcher: /^420/ },
+  },
+  cogs: {
+    cogs: { label: 'Costo de ventas', matcher: /^500/ },
+  },
+  expenses: {
+    operational: { label: 'Gastos operativos', matcher: /^510/ },
+    administrative: { label: 'Gastos administrativos', matcher: /^520/ },
+    sales: { label: 'Gastos de ventas', matcher: /^530/ },
+    taxes: { label: 'Impuestos', matcher: /^540/ },
+    other: { label: 'Otros gastos', matcher: null },
+  },
+};
+
+const incomeLayout = [
+  { section: 'revenue', bucket: 'core', title: 'Ingresos' },
+  { section: 'revenue', bucket: 'financial', title: 'Ingresos' },
+  { section: 'revenue', bucket: 'other', title: 'Ingresos' },
+  { section: 'cogs', bucket: 'cogs', title: 'Costo de Ventas' },
+  { section: 'expenses', bucket: 'operational', title: 'Gastos' },
+  { section: 'expenses', bucket: 'administrative', title: 'Gastos' },
+  { section: 'expenses', bucket: 'sales', title: 'Gastos' },
+  { section: 'expenses', bucket: 'other', title: 'Gastos' },
+  { section: 'expenses', bucket: 'taxes', title: 'Impuestos' },
+];
+
+function resolveIncomeBucket(code, type) {
+  for (const [section, buckets] of Object.entries(incomeBucketConfig)) {
+    for (const [bucket, config] of Object.entries(buckets)) {
+      if (config.matcher && config.matcher.test(code)) {
+        return { section, bucket, label: config.label };
+      }
+    }
+  }
+  if (type === 'REVENUE') return { section: 'revenue', bucket: 'other', label: incomeBucketConfig.revenue.other.label };
+  if (type === 'COGS') return { section: 'cogs', bucket: 'cogs', label: incomeBucketConfig.cogs.cogs.label };
+  if (type === 'EXPENSE') return { section: 'expenses', bucket: 'other', label: incomeBucketConfig.expenses.other.label };
+  return null;
+}
+
+function formatPercent(value) {
+  if (value == null || Number.isNaN(value)) return '';
+  return `${(value * 100).toFixed(1)}%`;
+}
+
+function buildIncomeRows(data) {
+  const rows = [];
+  let currentSection = null;
+  incomeLayout.forEach(({ section, bucket, title }) => {
+    const bucketData = data.sections?.[section]?.breakdown?.[bucket];
+    if (!bucketData || Math.abs(bucketData.total) < 0.005) return;
+    if (currentSection !== title) {
+      rows.push({ label: title.toUpperCase(), amount: null, ratio: null, isHeader: true });
+      currentSection = title;
+    }
+    rows.push({ label: bucketData.label, amount: bucketData.total, ratio: bucketData.ratio });
+    (bucketData.accounts || []).forEach((acc) => {
+      rows.push({ label: `  ${acc.code} - ${acc.name}`, amount: acc.amount, ratio: null });
+    });
+  });
+  const revenue = data.totals?.revenue || 0;
+  const toRatio = (amount) => (revenue ? Number((amount / revenue).toFixed(4)) : null);
+  rows.push({ label: 'Utilidad Bruta', amount: data.totals?.grossProfit || 0, ratio: toRatio(data.totals?.grossProfit || 0) });
+  rows.push({ label: 'Gastos Operativos', amount: data.metrics?.operatingExpenses || 0, ratio: toRatio(data.metrics?.operatingExpenses || 0) });
+  rows.push({ label: 'EBITDA', amount: data.metrics?.ebitda || 0, ratio: toRatio(data.metrics?.ebitda || 0) });
+  rows.push({ label: 'Utilidad de Operación', amount: data.metrics?.operatingIncome || 0, ratio: toRatio(data.metrics?.operatingIncome || 0) });
+  rows.push({ label: 'Otros Ingresos', amount: data.metrics?.otherIncome || 0, ratio: toRatio(data.metrics?.otherIncome || 0) });
+  rows.push({ label: 'Otros Gastos', amount: data.metrics?.otherExpenses || 0, ratio: toRatio(data.metrics?.otherExpenses || 0) });
+  rows.push({ label: 'Utilidad antes de Impuestos', amount: data.metrics?.pretaxIncome || 0, ratio: toRatio(data.metrics?.pretaxIncome || 0) });
+  rows.push({ label: 'Impuestos', amount: data.metrics?.taxes || 0, ratio: toRatio(data.metrics?.taxes || 0) });
+  rows.push({ label: 'Utilidad Neta', amount: data.metrics?.netIncome || 0, ratio: toRatio(data.metrics?.netIncome || 0) });
+  return rows;
+}
+
+function buildComparativeSummary(current, previous, prevRange) {
+  if (!previous || !prevRange) return null;
+  const revenueDelta = Number((current.totals.revenue - previous.totals.revenue).toFixed(2));
+  const netDelta = Number((current.totals.netIncome - previous.totals.netIncome).toFixed(2));
+  return {
+    from: prevRange.from,
+    to: prevRange.to,
+    totals: previous.totals,
+    deltas: {
+      revenue: revenueDelta,
+      netIncome: netDelta,
+    },
+    growth: {
+      revenuePct: previous.totals.revenue ? Number((revenueDelta / previous.totals.revenue).toFixed(4)) : null,
+      netIncomePct: previous.totals.netIncome ? Number((netDelta / previous.totals.netIncome).toFixed(4)) : null,
+    },
+  };
+}
+
+function buildAuditNotes(data) {
+  const notes = [];
+  if (!data || !data.totals) return notes;
+  const revenue = Number(data.totals.revenue || 0);
+  const gross = Number(data.totals.grossProfit || 0);
+  const net = Number(data.totals.netIncome || 0);
+  const gmPct = revenue ? Number((gross / revenue).toFixed(4)) : null;
+  if (gmPct != null && gmPct < 0.2) {
+    notes.push('Margen bruto inferior al 20%: revisar precios de venta y costos asociados.');
+  } else if (gmPct != null && gmPct > 0.35) {
+    notes.push('Margen bruto saludable (>35%), considerar reinvertir en inventario de alta rotación.');
+  }
+  if (net < 0) {
+    notes.push('Utilidad neta negativa: verificar gastos extraordinarios o variaciones en ventas.');
+  } else if (revenue && net / revenue < 0.05) {
+    notes.push('Utilidad neta menor al 5% de ingresos; optimiza gastos administrativos y de venta.');
+  }
+  const expenseBuckets = data.sections?.expenses?.breakdown || {};
+  let worstBucket = null;
+  Object.entries(expenseBuckets).forEach(([key, bucket]) => {
+    if (!bucket) return;
+    if (!worstBucket || (bucket.ratio || 0) > (worstBucket.ratio || 0)) {
+      worstBucket = { key, ratio: bucket.ratio || 0, label: bucket.label, amount: bucket.total };
+    }
+  });
+  if (worstBucket && worstBucket.ratio > 0.3) {
+    notes.push(`La categoría de "${worstBucket.label}" representa ${(worstBucket.ratio * 100).toFixed(1)}% de los ingresos.`);
+  }
+  const taxes = Number(data.metrics?.taxes || 0);
+  if (taxes > 0 && taxes > net * 0.5) {
+    notes.push('La carga de impuestos supera el 50% de la utilidad neta.');
+  }
+  return notes.slice(0, 4);
+}
+
+async function balanceFromGL(atDate) {
+  const at = atDate || new Date().toISOString().slice(0, 10);
+  const sql = `
+    SELECT a."Code", a."Name", a."Type",
+           SUM(COALESCE(l."Debit",0)) AS debit,
+           SUM(COALESCE(l."Credit",0)) AS credit
+    FROM ac."JournalLine" l
+    JOIN ac."JournalEntry" j ON j."JournalId" = l."JournalId"
+    JOIN ac."Account" a ON a."AccountId" = l."AccountId"
+    WHERE j."Fecha" <= $1
+    GROUP BY a."Code", a."Name", a."Type"
+    ORDER BY a."Code" ASC`;
+
+  const rows = await dataSource.query(sql, [at]);
+  const groups = { assets: [], liabilities: [], equity: [] };
+  const mapType = { ASSET: 'assets', LIABILITY: 'liabilities', EQUITY: 'equity' };
+
+  rows.forEach((r) => {
+    const group = mapType[r.Type];
+    if (!group) return;
+    const amount = Number(normalizeAmount(r.Type, r.debit, r.credit).toFixed(2));
+    if (Math.abs(amount) < 0.005) return;
+    groups[group].push({ code: r.Code, name: r.Name, amount });
+  });
+
+  const total = (items) => Number(items.reduce((s, i) => s + i.amount, 0).toFixed(2));
+  const totals = {
+    assets: total(groups.assets),
+    liabilities: total(groups.liabilities),
+    equity: total(groups.equity),
+  };
+  if (!totals.equity) {
+    totals.equity = Number((totals.assets - totals.liabilities).toFixed(2));
+  }
+
+  return { at, groups, totals };
+}
+
+async function incomeFromGL({ from, to, clientId, sellerId } = {}) {
+  const { where, vals, saleJoin } = buildIncomeQuery({ from, to, clientId, sellerId });
+  const sql = `
+    SELECT a."Code", a."Name", a."Type",
+           SUM(COALESCE(l."Debit",0)) AS debit,
+           SUM(COALESCE(l."Credit",0)) AS credit
+    FROM ac."JournalLine" l
+    JOIN ac."JournalEntry" j ON j."JournalId" = l."JournalId"
+    JOIN ac."Account" a ON a."AccountId" = l."AccountId"
+    ${saleJoin || ''}
+    WHERE ${where}
+    GROUP BY a."Code", a."Name", a."Type"
+    ORDER BY a."Code" ASC`;
+  const rows = await dataSource.query(sql, vals);
+  const sections = {
+    revenue: { total: 0, breakdown: {} },
+    cogs: { total: 0, breakdown: {} },
+    expenses: { total: 0, breakdown: {} },
+  };
+
+  rows.forEach((r) => {
+    if (!['REVENUE', 'COGS', 'EXPENSE'].includes(r.Type)) return;
+    const bucketInfo = resolveIncomeBucket(r.Code || '', r.Type);
+    if (!bucketInfo) return;
+    const amount = Number(normalizeAmount(r.Type, r.debit, r.credit).toFixed(2));
+    if (Math.abs(amount) < 0.005) return;
+    const section = sections[bucketInfo.section];
+    if (!section.breakdown[bucketInfo.bucket]) {
+      section.breakdown[bucketInfo.bucket] = { label: bucketInfo.label, total: 0, accounts: [] };
+    }
+    section.breakdown[bucketInfo.bucket].accounts.push({
+      code: r.Code,
+      name: r.Name,
+      amount,
+    });
+    section.breakdown[bucketInfo.bucket].total = Number((section.breakdown[bucketInfo.bucket].total + amount).toFixed(2));
+    section.total = Number((section.total + amount).toFixed(2));
+  });
+
+  const revenueTotal = sections.revenue.total || 0;
+  Object.values(sections).forEach((section) => {
+    Object.values(section.breakdown).forEach((bucket) => {
+      bucket.ratio = revenueTotal ? Number((bucket.total / revenueTotal).toFixed(4)) : null;
+    });
+  });
+
+  const totals = {
+    revenue: Number(sections.revenue.total.toFixed(2)),
+    cogs: Number(sections.cogs.total.toFixed(2)),
+    expenses: Number(sections.expenses.total.toFixed(2)),
+  };
+  const grossProfit = Number((totals.revenue - totals.cogs).toFixed(2));
+
+  const operatingExpenses = Number((
+    (sections.expenses.breakdown.operational?.total || 0) +
+    (sections.expenses.breakdown.administrative?.total || 0) +
+    (sections.expenses.breakdown.sales?.total || 0)
+  ).toFixed(2));
+  const otherExpenseTotal = Number((sections.expenses.breakdown.other?.total || 0).toFixed(2));
+  const taxes = Number((sections.expenses.breakdown.taxes?.total || 0).toFixed(2));
+  const otherIncome = Number((
+    (sections.revenue.breakdown.financial?.total || 0) +
+    (sections.revenue.breakdown.other?.total || 0)
+  ).toFixed(2));
+  const ebitda = Number((grossProfit - operatingExpenses).toFixed(2));
+  const operatingIncome = ebitda;
+  const pretaxIncome = Number((operatingIncome + otherIncome - otherExpenseTotal).toFixed(2));
+  const netIncome = Number((pretaxIncome - taxes).toFixed(2));
+
+  totals.grossProfit = grossProfit;
+  totals.netIncome = netIncome;
+
+  const metrics = {
+    operatingExpenses,
+    otherExpenses: otherExpenseTotal,
+    otherIncome,
+    ebitda,
+    operatingIncome,
+    pretaxIncome,
+    taxes,
+    netIncome,
+    expenseRatios: {
+      operational: sections.expenses.breakdown.operational?.ratio || null,
+      administrative: sections.expenses.breakdown.administrative?.ratio || null,
+      sales: sections.expenses.breakdown.sales?.ratio || null,
+      taxes: sections.expenses.breakdown.taxes?.ratio || null,
+      other: sections.expenses.breakdown.other?.ratio || null,
+    },
+  };
+
+  const auditNotes = buildAuditNotes({ sections, totals, metrics });
+
+  return { from: from || null, to: to || null, sections, totals, metrics, auditNotes };
+}
+
 // Compras por periodo (JSON)
 router.get('/purchases', async (req, res) => {
   try {
@@ -265,26 +592,20 @@ module.exports = router;
 // Estado de Resultados (JSON)
 router.get('/income-statement', async (req, res) => {
   try {
-    const { from, to } = req.query;
-    const vals = []; let where = '1=1'; let i = 1;
-    if (from) { where += ` AND j."Fecha" >= $${i++}`; vals.push(from); }
-    if (to) { where += ` AND j."Fecha" <= $${i++}`; vals.push(to); }
-    const sql = `
-      SELECT a."Type" AS type,
-             SUM(COALESCE(l."Debit",0)) AS debit,
-             SUM(COALESCE(l."Credit",0)) AS credit
-      FROM ac."JournalLine" l
-      JOIN ac."JournalEntry" j ON j."JournalId"=l."JournalId"
-      JOIN ac."Account" a ON a."AccountId"=l."AccountId"
-      WHERE ${where}
-      GROUP BY a."Type"`;
-    const rows = await dataSource.query(sql, vals);
-    const m = Object.fromEntries(rows.map(r => [r.type, { d: Number(r.debit||0), c: Number(r.credit||0) }]));
-    const revenue = (m.REVENUE ? m.REVENUE.c - m.REVENUE.d : 0);
-    const cogs = (m.COGS ? m.COGS.d - m.COGS.c : 0);
-    const expenses = (m.EXPENSE ? m.EXPENSE.d - m.EXPENSE.c : 0);
-    const grossProfit = revenue - cogs; const netIncome = grossProfit - expenses;
-    res.json({ from: from||null, to: to||null, revenue, cogs, grossProfit, expenses, netIncome });
+    const range = {
+      from: req.query.from,
+      to: req.query.to,
+      clientId: req.query.clientId || null,
+      sellerId: req.query.sellerId || null,
+    };
+    const data = await incomeFromGL(range);
+    let comparatives = null;
+    const prev = previousRange(range.from, range.to);
+    if (prev) {
+      const prevData = await incomeFromGL({ ...prev, clientId: range.clientId, sellerId: range.sellerId });
+      comparatives = buildComparativeSummary(data, prevData, prev);
+    }
+    res.json({ ...data, comparatives });
   } catch (err) {
     console.error('GET /reports/income-statement error:', err);
     res.status(500).json({ message: 'Error interno' });
@@ -294,25 +615,37 @@ router.get('/income-statement', async (req, res) => {
 // Estado de Resultados (PDF)
 router.get('/income-statement/pdf', async (req, res) => {
   try {
-    const { from, to } = req.query;
-    const vals = []; let i = 1; let whereSale = '1=1';
-    if (from) { whereSale += ` AND s."Fecha" >= $${i++}`; vals.push(from); }
-    if (to) { whereSale += ` AND s."Fecha" <= $${i++}`; vals.push(to); }
-    const revenue = Number((await dataSource.query(`SELECT COALESCE(SUM(s."Precio"),0) AS rev FROM ac."Sale" s WHERE ${whereSale}`, vals))[0]?.rev || 0);
-    const cogs = Number((await dataSource.query(`SELECT COALESCE(SUM(v."Costo"),0) AS cogs FROM ac."Sale" s JOIN ac."Vehicle" v ON v."VehicleId"=s."VehicleId" WHERE ${whereSale}`, vals))[0]?.cogs || 0);
-    const expVals = []; let j = 1; let whereExp='1=1'; if (from) { whereExp+=` AND e."Fecha" >= $${j++}`; expVals.push(from);} if (to) { whereExp+=` AND e."Fecha" <= $${j++}`; expVals.push(to);} 
-    const expenses = Number((await dataSource.query(`SELECT COALESCE(SUM(e."Monto"),0) AS exp FROM ac."Expense" e WHERE ${whereExp}`, expVals))[0]?.exp || 0);
-    const rows = [
-      { Etiqueta:'Ingresos', Valor:`C$ ${currency(revenue)}` },
-      { Etiqueta:'Costo de Ventas', Valor:`C$ ${currency(cogs)}` },
-      { Etiqueta:'Utilidad Bruta', Valor:`C$ ${currency(revenue-cogs)}` },
-      { Etiqueta:'Gastos', Valor:`C$ ${currency(expenses)}` },
-      { Etiqueta:'Utilidad Neta', Valor:`C$ ${currency(revenue - cogs - expenses)}` },
-    ];
-    listPDF(res, 'Estado de Resultados', [
-      { header:'Concepto', width: 200, get:r=>r.Etiqueta },
-      { header:'Valor', width: 200, get:r=>r.Valor },
-    ], rows);
+    const range = {
+      from: req.query.from,
+      to: req.query.to,
+      clientId: req.query.clientId || null,
+      sellerId: req.query.sellerId || null,
+    };
+    const data = await incomeFromGL(range);
+    let comparativesRows = [];
+    const prev = previousRange(range.from, range.to);
+    if (prev) {
+      const prevData = await incomeFromGL({ ...prev, clientId: range.clientId, sellerId: range.sellerId });
+      const comp = buildComparativeSummary(data, prevData, prev);
+      if (comp) {
+        comparativesRows = [
+          { Concepto: `Ingresos periodo anterior (${comp.from} - ${comp.to})`, Valor: `C$ ${currency(comp.totals.revenue)}`, Porcentaje: '' },
+          { Concepto: `Variación ingresos`, Valor: `C$ ${currency(comp.deltas.revenue)} (${formatPercent(comp.growth.revenuePct)})`, Porcentaje: '' },
+          { Concepto: `Utilidad neta periodo anterior`, Valor: `C$ ${currency(comp.totals.netIncome)}`, Porcentaje: '' },
+          { Concepto: `Variación utilidad neta`, Valor: `C$ ${currency(comp.deltas.netIncome)} (${formatPercent(comp.growth.netIncomePct)})`, Porcentaje: '' },
+        ];
+      }
+    }
+    const detailRows = buildIncomeRows(data).map((row) => ({
+      Concepto: row.label,
+      Valor: row.amount == null ? '' : `C$ ${currency(row.amount)}`,
+      Porcentaje: row.ratio == null ? '' : formatPercent(row.ratio),
+    }));
+    listPDF(res, 'Estado de Resultados (GL)', [
+      { header: 'Concepto', width: 220, get: (r) => r.Concepto },
+      { header: 'Valor', width: 120, get: (r) => r.Valor },
+      { header: '% Ingresos', width: 90, get: (r) => r.Porcentaje },
+    ], [...detailRows, ...comparativesRows]);
   } catch (err) {
     console.error('GET /reports/income-statement/pdf error:', err);
     res.status(500).json({ message: 'Error interno' });
@@ -322,27 +655,38 @@ router.get('/income-statement/pdf', async (req, res) => {
 // Estado de Resultados (XLSX)
 router.get('/income-statement/xlsx', async (req, res) => {
   try {
-    const { from, to } = req.query;
-    const vals = []; let i = 1; let where = '1=1';
-    if (from) { where += ` AND s."Fecha" >= $${i++}`; vals.push(from); }
-    if (to) { where += ` AND s."Fecha" <= $${i++}`; vals.push(to); }
-    const revenue = Number((await dataSource.query(`SELECT COALESCE(SUM("Precio"),0) AS t FROM ac."Sale" s WHERE ${where}`, vals))[0]?.t || 0);
-    const costSql = `SELECT COALESCE(SUM(v."Costo"),0) AS t FROM ac."Sale" s JOIN ac."Vehicle" v ON v."VehicleId"=s."VehicleId" WHERE ${where}`;
-    const cogs = Number((await dataSource.query(costSql, vals))[0]?.t || 0);
-    const whereE = where.replaceAll('s."Fecha"', 'e."Fecha"');
-    const expenses = Number((await dataSource.query(`SELECT COALESCE(SUM("Monto"),0) AS t FROM ac."Expense" e WHERE ${whereE}`, vals))[0]?.t || 0);
-    const rows = [
-      { Etiqueta:'Ingresos', Valor: revenue },
-      { Etiqueta:'Costo de Ventas', Valor: cogs },
-      { Etiqueta:'Utilidad Bruta', Valor: revenue - cogs },
-      { Etiqueta:'Gastos', Valor: expenses },
-      { Etiqueta:'Utilidad Neta', Valor: revenue - cogs - expenses },
-    ];
+    const range = {
+      from: req.query.from,
+      to: req.query.to,
+      clientId: req.query.clientId || null,
+      sellerId: req.query.sellerId || null,
+    };
+    const data = await incomeFromGL(range);
+    const detailRows = buildIncomeRows(data).map((row) => ({
+      Concepto: row.label,
+      Valor: Number(row.amount || 0),
+      Porcentaje: row.ratio != null ? Number(row.ratio) : null,
+    }));
+    let comparativesRows = [];
+    const prev = previousRange(range.from, range.to);
+    if (prev) {
+      const prevData = await incomeFromGL(prev);
+      const comp = buildComparativeSummary(data, prevData, prev);
+      if (comp) {
+        comparativesRows = [
+          { Concepto: `Ingresos periodo anterior (${comp.from} - ${comp.to})`, Valor: Number(comp.totals.revenue || 0), Porcentaje: null },
+          { Concepto: 'Variación ingresos', Valor: Number(comp.deltas.revenue || 0), Porcentaje: comp.growth.revenuePct },
+          { Concepto: 'Utilidad neta periodo anterior', Valor: Number(comp.totals.netIncome || 0), Porcentaje: null },
+          { Concepto: 'Variación utilidad neta', Valor: Number(comp.deltas.netIncome || 0), Porcentaje: comp.growth.netIncomePct },
+        ];
+      }
+    }
     const cols = [
-      { header:'Concepto', get:r=>r.Etiqueta },
-      { header:'Valor', get:r=>Number(r.Valor||0) },
+      { header: 'Concepto', get: (r) => r.Concepto },
+      { header: 'Valor', get: (r) => Number(r.Valor || 0) },
+      { header: '% Ingresos', get: (r) => (r.Porcentaje != null ? Number(r.Porcentaje) : null) },
     ];
-    const wb = workbookFromTable('EstadoResultados', cols, rows);
+    const wb = workbookFromTable('EstadoResultados-GL', cols, [...detailRows, ...comparativesRows]);
     sendWorkbook(res, wb, 'estado-resultados.xlsx');
   } catch (err) {
     console.error('GET /reports/income-statement/xlsx error:', err);
@@ -353,35 +697,8 @@ router.get('/income-statement/xlsx', async (req, res) => {
 // Balance General (JSON)
 router.get('/balance-sheet', async (req, res) => {
   try {
-    const at = req.query.at || new Date().toISOString().slice(0,10);
-    // Caja aprox: cobros - (gastos + compras)
-    const cashIn = Number((await dataSource.query('SELECT COALESCE(SUM("Monto"),0) AS t FROM ac."Payment" WHERE "Fecha" <= $1',[at]))[0]?.t || 0);
-    const expenses = Number((await dataSource.query('SELECT COALESCE(SUM("Monto"),0) AS t FROM ac."Expense" WHERE "Fecha" <= $1',[at]))[0]?.t || 0);
-    const purchases = Number((await dataSource.query('SELECT COALESCE(SUM("CostoTotal"),0) AS t FROM ac."Purchase" WHERE "Fecha" <= $1',[at]))[0]?.t || 0);
-    const cash = cashIn - (expenses + purchases);
-
-    // Cuentas por cobrar (ventas a crédito - pagos aplicados)
-    const creditType = (await dataSource.query('SELECT "TypeId" FROM ac."SaleType" WHERE "Name"=$1',[ 'CRÉDITO' ]))[0];
-    let receivables = 0;
-    if (creditType) {
-      const creditSales = Number((await dataSource.query('SELECT COALESCE(SUM("Precio"),0) AS t FROM ac."Sale" WHERE "TypeId"=$1 AND "Fecha" <= $2',[creditType.TypeId, at]))[0]?.t || 0);
-      const payments = Number((await dataSource.query('SELECT COALESCE(SUM(p."Monto"),0) AS t FROM ac."Payment" p JOIN ac."Sale" s ON s."SaleId"=p."SaleId" WHERE s."TypeId"=$1 AND p."Fecha" <= $2',[creditType.TypeId, at]))[0]?.t || 0);
-      receivables = creditSales - payments;
-    }
-
-    // Inventario: costo de vehículos no vendidos a la fecha
-    const inventory = Number((await dataSource.query(`
-      SELECT COALESCE(SUM(v."Costo"),0) AS t
-      FROM ac."Vehicle" v
-      WHERE NOT EXISTS (
-        SELECT 1 FROM ac."Sale" s WHERE s."VehicleId" = v."VehicleId" AND s."Fecha" <= $1
-      )
-    `,[at]))[0]?.t || 0);
-
-    const assets = cash + receivables + inventory;
-    const liabilities = 0; // no modelado
-    const equity = assets - liabilities;
-    res.json({ at, assets: { cash, receivables, inventory }, liabilities, equity, totals: { assets, liabilities, equity } });
+    const data = await balanceFromGL(req.query.at);
+    res.json(data);
   } catch (err) {
     console.error('GET /reports/balance-sheet error:', err);
     res.status(500).json({ message: 'Error interno' });
@@ -391,68 +708,32 @@ router.get('/balance-sheet', async (req, res) => {
 // Balance General (PDF)
 router.get('/balance-sheet/pdf', async (req, res) => {
   try {
-    const at = req.query.at || new Date().toISOString().slice(0,10);
-    // GL-based export (overrides operational calc below)
-    try {
-      const glSql = `
-        SELECT a."AccountId", a."Code", a."Name", a."Type",
-               SUM(COALESCE(l."Debit",0)) AS debit,
-               SUM(COALESCE(l."Credit",0)) AS credit
-        FROM ac."JournalLine" l
-        JOIN ac."JournalEntry" j ON j."JournalId"=l."JournalId"
-        JOIN ac."Account" a ON a."AccountId"=l."AccountId"
-        WHERE j."Fecha" <= $1
-        GROUP BY a."AccountId", a."Code", a."Name", a."Type"
-        ORDER BY a."Code"`;
-      const rowsDb = await dataSource.query(glSql, [at]);
-      const accts = rowsDb
-        .filter(r => ['ASSET','LIABILITY','EQUITY'].includes(r.Type))
-        .map(r => ({
-          Grupo: r.Type === 'ASSET' ? 'Activos' : (r.Type === 'LIABILITY' ? 'Pasivos' : 'Patrimonio'),
-          Nombre: `${r.Code} - ${r.Name}`,
-          Balance: r.Type === 'ASSET' ? Number(r.debit||0) - Number(r.credit||0) : Number(r.credit||0) - Number(r.debit||0),
-        }));
-      const sum = (g) => accts.filter(a => a.Grupo === g).reduce((s,a)=>s + a.Balance, 0);
-      const assets = sum('Activos');
-      const liabilities = sum('Pasivos');
-      const equity = sum('Patrimonio');
-      const rows = [
-        ...accts.map(a => ({ Grupo: a.Grupo, Nombre: a.Nombre, Valor: `C$ ${currency(a.Balance)}` })),
-        { Grupo:'', Nombre:'', Valor:'' },
-        { Grupo:'Activos', Nombre:'TOTAL', Valor:`C$ ${currency(assets)}` },
-        { Grupo:'Pasivos', Nombre:'TOTAL', Valor:`C$ ${currency(liabilities)}` },
-        { Grupo:'Patrimonio', Nombre:'TOTAL', Valor:`C$ ${currency(equity)}` },
-      ];
-      listPDF(res, `Balance General (GL) al ${at}`, [
-        { header:'Grupo', width:120, get:r=>r.Grupo },
-        { header:'Cuenta', width:220, get:r=>r.Nombre },
-        { header:'Valor', width:140, get:r=>r.Valor },
-      ], rows);
-      return; // Do not fall back to operational calc
-    } catch(_) { /* fall back below on error */ }
-    const cashIn = Number((await dataSource.query('SELECT COALESCE(SUM("Monto"),0) AS t FROM ac."Payment" WHERE "Fecha" <= $1',[at]))[0]?.t || 0);
-    const expenses = Number((await dataSource.query('SELECT COALESCE(SUM("Monto"),0) AS t FROM ac."Expense" WHERE "Fecha" <= $1',[at]))[0]?.t || 0);
-    const purchases = Number((await dataSource.query('SELECT COALESCE(SUM("CostoTotal"),0) AS t FROM ac."Purchase" WHERE "Fecha" <= $1',[at]))[0]?.t || 0);
-    const cash = cashIn - (expenses + purchases);
-    const creditType = (await dataSource.query('SELECT "TypeId" FROM ac."SaleType" WHERE "Name"=$1',[ 'CRÉDITO' ]))[0];
-    let receivables = 0; if (creditType){
-      const creditSales = Number((await dataSource.query('SELECT COALESCE(SUM("Precio"),0) AS t FROM ac."Sale" WHERE "TypeId"=$1 AND "Fecha" <= $2',[creditType.TypeId, at]))[0]?.t || 0);
-      const payments = Number((await dataSource.query('SELECT COALESCE(SUM(p."Monto"),0) AS t FROM ac."Payment" p JOIN ac."Sale" s ON s."SaleId"=p."SaleId" WHERE s."TypeId"=$1 AND p."Fecha" <= $2',[creditType.TypeId, at]))[0]?.t || 0);
-      receivables = creditSales - payments;
-    }
-    const inventory = Number((await dataSource.query(`SELECT COALESCE(SUM(v."Costo"),0) AS t FROM ac."Vehicle" v WHERE NOT EXISTS (SELECT 1 FROM ac."Sale" s WHERE s."VehicleId"=v."VehicleId" AND s."Fecha" <= $1)`,[at]))[0]?.t || 0);
-    const assets = cash + receivables + inventory; const liabilities = 0; const equity = assets - liabilities;
-    const rows = [
-      { Grupo:'Activos', Nombre:'Efectivo', Valor:`C$ ${currency(cash)}` },
-      { Grupo:'Activos', Nombre:'Cuentas por Cobrar', Valor:`C$ ${currency(receivables)}` },
-      { Grupo:'Activos', Nombre:'Inventario', Valor:`C$ ${currency(inventory)}` },
-      { Grupo:'Pasivos', Nombre:'Total Pasivos', Valor:`C$ ${currency(liabilities)}` },
-      { Grupo:'Patrimonio', Nombre:'Patrimonio (A-P)', Valor:`C$ ${currency(equity)}` },
+    const data = await balanceFromGL(req.query.at);
+    const sections = [
+      { key: 'assets', label: 'Activos' },
+      { key: 'liabilities', label: 'Pasivos' },
+      { key: 'equity', label: 'Patrimonio' },
     ];
-    listPDF(res, `Balance General al ${at}`, [
-      { header:'Grupo', width:120, get:r=>r.Grupo },
-      { header:'Cuenta', width:200, get:r=>r.Nombre },
-      { header:'Valor', width:160, get:r=>r.Valor },
+    const rows = [];
+    sections.forEach((section) => {
+      rows.push({ Grupo: section.label.toUpperCase(), Nombre: '', Valor: '' });
+      (data.groups[section.key] || []).forEach((acc) => {
+        rows.push({
+          Grupo: '',
+          Nombre: `${acc.code} - ${acc.name}`,
+          Valor: `C$ ${currency(acc.amount)}`,
+        });
+      });
+      rows.push({
+        Grupo: '',
+        Nombre: `Subtotal ${section.label}`,
+        Valor: `C$ ${currency(data.totals[section.key] || 0)}`,
+      });
+    });
+    listPDF(res, `Balance General (GL) al ${data.at}`, [
+      { header: 'Grupo', width: 120, get: (r) => r.Grupo },
+      { header: 'Cuenta', width: 220, get: (r) => r.Nombre },
+      { header: 'Valor', width: 140, get: (r) => r.Valor },
     ], rows);
   } catch (err) {
     console.error('GET /reports/balance-sheet/pdf error:', err);
@@ -463,28 +744,32 @@ router.get('/balance-sheet/pdf', async (req, res) => {
 // Estado de Resultados desde Mayor (GL)
 router.get('/income-statement/gl', async (req, res) => {
   try {
-    const { from, to } = req.query;
-    const vals = []; let where = '1=1'; let i=1;
-    if (from) { where += ` AND j."Fecha" >= $${i++}`; vals.push(from); }
-    if (to) { where += ` AND j."Fecha" <= $${i++}`; vals.push(to); }
-    const sql = `
-      SELECT a."Type", 
-             SUM(COALESCE(l."Debit",0)) AS debit, 
-             SUM(COALESCE(l."Credit",0)) AS credit
-      FROM ac."JournalLine" l
-      JOIN ac."JournalEntry" j ON j."JournalId"=l."JournalId"
-      JOIN ac."Account" a ON a."AccountId"=l."AccountId"
-      WHERE ${where}
-      GROUP BY a."Type"
-    `;
-    const rows = await dataSource.query(sql, vals);
-    const byType = Object.fromEntries(rows.map(r => [r.Type, { debit: Number(r.debit||0), credit: Number(r.credit||0) }]));
-    const revenue = (byType.REVENUE ? byType.REVENUE.credit - byType.REVENUE.debit : 0);
-    const cogs = (byType.COGS ? byType.COGS.debit - byType.COGS.credit : 0);
-    const expenses = (byType.EXPENSE ? byType.EXPENSE.debit - byType.EXPENSE.credit : 0);
-    res.json({ from: from||null, to: to||null, revenue, cogs, grossProfit: revenue - cogs, expenses, netIncome: revenue - cogs - expenses });
+    const data = await incomeFromGL({
+      from: req.query.from,
+      to: req.query.to,
+      clientId: req.query.clientId || null,
+      sellerId: req.query.sellerId || null,
+    });
+    res.json(data);
   } catch (err) {
     console.error('GET /reports/income-statement/gl error:', err);
+    res.status(500).json({ message: 'Error interno' });
+  }
+});
+
+router.get('/filters', async (_req, res) => {
+  try {
+    const clients = await dataSource.query('SELECT "ClientId","Name" FROM ac."Client" ORDER BY "Name" ASC');
+    const sellers = await dataSource.query(`
+      SELECT u."UserId", COALESCE(u."Username", '') AS "Name"
+      FROM ac."User" u
+      LEFT JOIN ac."Role" r ON r."RoleId" = u."RoleId"
+      WHERE r."Name" ILIKE 'Vendedor%'
+      ORDER BY "Name" ASC
+    `);
+    res.json({ clients, sellers });
+  } catch (err) {
+    console.error('GET /reports/filters error:', err);
     res.status(500).json({ message: 'Error interno' });
   }
 });
@@ -492,29 +777,8 @@ router.get('/income-statement/gl', async (req, res) => {
 // Balance General desde Mayor (GL)
 router.get('/balance-sheet/gl', async (req, res) => {
   try {
-    const at = req.query.at || new Date().toISOString().slice(0,10);
-    const sql = `
-      SELECT a."AccountId", a."Code", a."Name", a."Type",
-             SUM(COALESCE(l."Debit",0)) AS debit,
-             SUM(COALESCE(l."Credit",0)) AS credit
-      FROM ac."JournalLine" l
-      JOIN ac."JournalEntry" j ON j."JournalId"=l."JournalId"
-      JOIN ac."Account" a ON a."AccountId"=l."AccountId"
-      WHERE j."Fecha" <= $1
-      GROUP BY a."AccountId", a."Code", a."Name", a."Type"
-      ORDER BY a."Code"`;
-    const rows = await dataSource.query(sql, [at]);
-    const accounts = rows.map(r => ({
-      code: r.Code, name: r.Name, type: r.Type,
-      debit: Number(r.debit||0), credit: Number(r.credit||0),
-      balance: r.Type === 'ASSET' ? Number(r.debit||0) - Number(r.credit||0) : Number(r.credit||0) - Number(r.debit||0),
-    }));
-    const sum = (f) => accounts.filter(f).reduce((s,a)=>s+a.balance,0);
-    const assets = sum(a=>a.type==='ASSET');
-    const liabilities = sum(a=>a.type==='LIABILITY');
-    let equity = sum(a=>a.type==='EQUITY');
-    if (!equity && (assets || liabilities)) equity = assets - liabilities; // derivado si no hay cuentas de patrimonio
-    res.json({ at, accounts, totals: { assets, liabilities, equity, assetsEq: assets, liabilitiesPlusEquity: liabilities + equity } });
+    const data = await balanceFromGL(req.query.at);
+    res.json(data);
   } catch (err) {
     console.error('GET /reports/balance-sheet/gl error:', err);
     res.status(500).json({ message: 'Error interno' });
@@ -524,65 +788,30 @@ router.get('/balance-sheet/gl', async (req, res) => {
 // Balance General (XLSX)
 router.get('/balance-sheet/xlsx', async (req, res) => {
   try {
-    const at = req.query.at || new Date().toISOString().slice(0,10);
-    // GL-based export (overrides operational calc below)
-    try {
-      const glSql = `
-        SELECT a."AccountId", a."Code", a."Name", a."Type",
-               SUM(COALESCE(l."Debit",0)) AS debit,
-               SUM(COALESCE(l."Credit",0)) AS credit
-        FROM ac."JournalLine" l
-        JOIN ac."JournalEntry" j ON j."JournalId"=l."JournalId"
-        JOIN ac."Account" a ON a."AccountId"=l."AccountId"
-        WHERE j."Fecha" <= $1
-        GROUP BY a."AccountId", a."Code", a."Name", a."Type"
-        ORDER BY a."Code"`;
-      const rowsDb = await dataSource.query(glSql, [at]);
-      const accts = rowsDb
-        .filter(r => ['ASSET','LIABILITY','EQUITY'].includes(r.Type))
-        .map(r => ({
-          Grupo: r.Type === 'ASSET' ? 'Activos' : (r.Type === 'LIABILITY' ? 'Pasivos' : 'Patrimonio'),
-          Cuenta: `${r.Code} - ${r.Name}`,
-          Valor: r.Type === 'ASSET' ? Number(r.debit||0) - Number(r.credit||0) : Number(r.credit||0) - Number(r.debit||0),
-        }));
-      const cols = [
-        { header:'Grupo', get:r=>r.Grupo },
-        { header:'Cuenta', get:r=>r.Cuenta },
-        { header:'Valor', get:r=>Number(r.Valor||0) },
-      ];
-      const wb = workbookFromTable('BalanceGeneral(GL)', cols, accts);
-      sendWorkbook(res, wb, 'balance-general.xlsx');
-      return; // Do not fall back
-    } catch(_) { /* fallback below */ }
-    const cashIn = Number((await dataSource.query('SELECT COALESCE(SUM("Monto"),0) AS t FROM ac."Payment" WHERE "Fecha" <= $1',[at]))[0]?.t || 0);
-    const expenses = Number((await dataSource.query('SELECT COALESCE(SUM("Monto"),0) AS t FROM ac."Expense" WHERE "Fecha" <= $1',[at]))[0]?.t || 0);
-    const purchases = Number((await dataSource.query('SELECT COALESCE(SUM("CostoTotal"),0) AS t FROM ac."Purchase" WHERE "Fecha" <= $1',[at]))[0]?.t || 0);
-    const cash = cashIn - (expenses + purchases);
-    const creditType = (await dataSource.query('SELECT "TypeId" FROM ac."SaleType" WHERE "Name"=$1',[ 'CRÉDITO' ]))[0];
-    let receivables = 0; if (creditType){
-      const creditSales = Number((await dataSource.query('SELECT COALESCE(SUM("Precio"),0) AS t FROM ac."Sale" WHERE "TypeId"=$1 AND "Fecha" <= $2',[creditType.TypeId, at]))[0]?.t || 0);
-      const payments = Number((await dataSource.query('SELECT COALESCE(SUM(p."Monto"),0) AS t FROM ac."Payment" p JOIN ac."Sale" s ON s."SaleId"=p."SaleId" WHERE s."TypeId"=$1 AND p."Fecha" <= $2',[creditType.TypeId, at]))[0]?.t || 0);
-      receivables = creditSales - payments;
-    }
-    const inventory = Number((await dataSource.query(`SELECT COALESCE(SUM(v."Costo"),0) AS t FROM ac."Vehicle" v WHERE NOT EXISTS (SELECT 1 FROM ac."Sale" s WHERE s."VehicleId"=v."VehicleId" AND s."Fecha" <= $1)`,[at]))[0]?.t || 0);
-    const liabilities = 0;
-    const equity = cash + receivables + inventory - liabilities;
-    const rows = [
-      { Grupo:'Activos', Cuenta:'Efectivo', Valor: cash },
-      { Grupo:'Activos', Cuenta:'Cuentas por Cobrar', Valor: receivables },
-      { Grupo:'Activos', Cuenta:'Inventario', Valor: inventory },
-      { Grupo:'Pasivos', Cuenta:'Total Pasivos', Valor: liabilities },
-      { Grupo:'Patrimonio', Cuenta:'Patrimonio (A-P)', Valor: equity },
+    const data = await balanceFromGL(req.query.at);
+    const sections = [
+      { key: 'assets', label: 'Activos' },
+      { key: 'liabilities', label: 'Pasivos' },
+      { key: 'equity', label: 'Patrimonio' },
     ];
+    const rows = [];
+    sections.forEach((section) => {
+      rows.push({ Grupo: section.label.toUpperCase(), Cuenta: '', Valor: null });
+      (data.groups[section.key] || []).forEach((acc) => {
+        rows.push({ Grupo: '', Cuenta: `${acc.code} - ${acc.name}`, Valor: Number(acc.amount) });
+      });
+      rows.push({ Grupo: '', Cuenta: `Subtotal ${section.label}`, Valor: Number(data.totals[section.key] || 0) });
+    });
     const cols = [
-      { header:'Grupo', get:r=>r.Grupo },
-      { header:'Cuenta', get:r=>r.Cuenta },
-      { header:'Valor', get:r=>Number(r.Valor||0) },
+      { header: 'Grupo', get: (r) => r.Grupo },
+      { header: 'Cuenta', get: (r) => r.Cuenta },
+      { header: 'Valor', get: (r) => Number(r.Valor || 0) },
     ];
-    const wb = workbookFromTable('BalanceGeneral', cols, rows);
+    const wb = workbookFromTable('BalanceGeneral-GL', cols, rows);
     sendWorkbook(res, wb, 'balance-general.xlsx');
   } catch (err) {
     console.error('GET /reports/balance-sheet/xlsx error:', err);
     res.status(500).json({ message: 'Error interno' });
   }
 });
+
