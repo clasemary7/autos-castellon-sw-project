@@ -1,0 +1,28 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+.venv/
+venv/
+ENV/
+
+.python-version
+
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# --- IDEs ---
+# VSCode
+.vscode/
+
+# PyCharm / IntelliJ
+.idea/
+
+# --- Otros ---
+# Archivos temporales del sistema
+.DS_Store
+Thumbs.db
+
