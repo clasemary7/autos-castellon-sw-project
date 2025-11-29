@@ -347,14 +347,14 @@
 .page-content {
   display: flex;
   gap: 20px;
-  align-items: flex-start;
+  /*align-items: flex-start;*/
   flex-wrap: wrap;
 }
 
 
 .table-section {
-  flex: 2;
-  min-width: 600px;
+  flex: 1 1 300px; /* crece, se encoge, base mínima razonable */
+  min-width: 0; /* ¡importante! anula el min-content implícito */
 
 }
 
@@ -388,7 +388,7 @@
 
 .table {
   width: 100%;
-  min-width: 1200px;
+  /*min-width: 1200px;*/
   border-collapse: separate;
   border-spacing: 0;
 }
