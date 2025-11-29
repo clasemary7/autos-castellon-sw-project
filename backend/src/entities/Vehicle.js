@@ -15,6 +15,8 @@ module.exports = new EntitySchema({
     Costo: { type: 'numeric', precision: 18, scale: 2, default: 0 },
     PrecioVenta: { type: 'numeric', precision: 18, scale: 2, nullable: true },
     Impuestos: { type: 'numeric', precision: 18, scale: 2, default: 0 },
+    NumeroChasis: { type: String, nullable: true, length: 60 },
+    NumeroMotor: { type: String, nullable: true, length: 60 },
     StatusId: { type: Number },
     FechaIngreso: { type: 'date' },
   },

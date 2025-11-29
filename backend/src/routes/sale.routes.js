@@ -7,15 +7,15 @@ const { logAction } = require('../services/audit.service');
 
 const router = express.Router();
 
-// Crear venta (DueA�o o Vendedor)
-router.post('/', requireRole('DueA�o', 'Vendedor'), async (req, res) => {
+// Crear venta (Dueño o Vendedor)
+router.post('/', requireRole('Dueño', 'Vendedor'), async (req, res) => {
   try {
     const s = await createSale(req.body);
     await logAction({ userId: req.user?.id, action: 'CREATE', entity: 'Sale', entityId: s.SaleId, dataAfter: s, ip: req.ip });
     res.status(201).json(s);
   } catch (err) {
     console.error('POST /sales error:', err);
-    res.status(err.status || 400).json({ message: err.message || 'Datos invA�lidos' });
+    res.status(err.status || 400).json({ message: err.message || 'Datos inválidos' });
   }
 });
 
@@ -53,8 +53,8 @@ router.get('/:id/balance', async (req, res) => {
   }
 });
 
-// Registrar pago de venta (DueA�o o Contador)
-router.post('/:id/payments', requireRole('DueA�o', 'Contador'), async (req, res) => {
+// Registrar pago de venta (Dueño o Contador)
+router.post('/:id/payments', requireRole('Dueño', 'Contador'), async (req, res) => {
   try {
     const b = await addPayment(req.params.id, req.body);
     await logAction({
@@ -68,7 +68,25 @@ router.post('/:id/payments', requireRole('DueA�o', 'Contador'), async (req, re
     res.status(201).json(b);
   } catch (err) {
     console.error('POST /sales/:id/payments error:', err);
-    res.status(err.status || 400).json({ message: err.message || 'Datos invA�lidos' });
+    res.status(err.status || 400).json({ message: err.message || 'Datos inválidos' });
+  }
+});
+
+// Listado de pagos con método
+router.get('/:id/payments', async (req, res) => {
+  try {
+    const rows = await dataSource.query(
+      `SELECT p.*, m."Name" AS "methodName"
+       FROM ac."Payment" p
+       LEFT JOIN ac."PaymentMethod" m ON m."MethodId" = p."MethodId"
+       WHERE p."SaleId" = $1
+       ORDER BY p."Fecha" ASC`,
+      [req.params.id]
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error('GET /sales/:id/payments error:', err);
+    res.status(500).json({ message: 'Error interno' });
   }
 });
 
@@ -93,4 +111,3 @@ router.get('/:id/invoice.pdf', async (req, res) => {
 });
 
 module.exports = router;
-

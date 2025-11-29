@@ -48,8 +48,8 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// Crear gasto: DueA�o o Contador
-router.post('/', requireRole('DueA�o', 'Contador'), async (req, res) => {
+// Crear gasto: Due\u00f1o o Contador
+router.post('/', requireRole('Due\u00f1o', 'Contador'), async (req, res) => {
   try {
     const e = await createExpense(req.body);
     await logAction({ userId: req.user?.id, action: 'CREATE', entity: 'Expense', entityId: e.ExpenseId, dataAfter: e, ip: req.ip });
@@ -60,8 +60,8 @@ router.post('/', requireRole('DueA�o', 'Contador'), async (req, res) => {
   }
 });
 
-// Actualizar: DueA�o o Contador
-router.put('/:id', requireRole('DueA�o', 'Contador'), async (req, res) => {
+// Actualizar: Due\u00f1o o Contador
+router.put('/:id', requireRole('Due\u00f1o', 'Contador'), async (req, res) => {
   try {
     const before = await getExpense(req.params.id);
     const e = await updateExpense(req.params.id, req.body);
@@ -81,8 +81,8 @@ router.put('/:id', requireRole('DueA�o', 'Contador'), async (req, res) => {
   }
 });
 
-// Eliminar: DueA�o
-router.delete('/:id', requireRole('DueA�o'), async (req, res) => {
+// Eliminar: Due\u00f1o
+router.delete('/:id', requireRole('Due\u00f1o'), async (req, res) => {
   try {
     const before = await getExpense(req.params.id);
     await removeExpense(req.params.id);

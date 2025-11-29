@@ -10,6 +10,8 @@ module.exports = new EntitySchema({
     Concepto: { type: String },
     RefType: { type: String, nullable: true },
     RefId: { type: 'uuid', nullable: true },
+    SupportDocNumber: { type: String, nullable: true },
+    SupportDocDescription: { type: String, nullable: true },
     CreatedAt: { type: 'timestamptz' },
   },
 });

@@ -11,6 +11,7 @@ module.exports = new EntitySchema({
     Proveedor: { type: String, nullable: true },
     CostoTotal: { type: 'numeric', precision: 18, scale: 2 },
     Notas: { type: String, nullable: true },
+    NumeroRecibo: { type: String, nullable: true },
   },
 });
 

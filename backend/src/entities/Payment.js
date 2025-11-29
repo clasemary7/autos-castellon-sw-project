@@ -10,7 +10,7 @@ module.exports = new EntitySchema({
     Fecha: { type: 'timestamptz' },
     Monto: { type: 'numeric', precision: 18, scale: 2 },
     MethodId: { type: Number },
+    NumeroRecibo: { type: String, nullable: true },
     Nota: { type: String, nullable: true },
   },
 });
-

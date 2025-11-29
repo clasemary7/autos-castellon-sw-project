@@ -6,29 +6,75 @@ async function getSystemAccount(key) {
   return Number(row.AccountId);
 }
 
-async function postJournal({ Fecha, Concepto, RefType, RefId, lines }) {
+async function postJournal({ Fecha, Concepto, RefType, RefId, SupportDocNumber, SupportDocDescription, lines }) {
   // lines: [{ AccountId, Debit, Credit, VehicleId?, ClientId?, Nota? }]
-  if (!Array.isArray(lines) || lines.length === 0) throw new Error('Asiento sin líneas');
-  const totalD = lines.reduce((s, l) => s + Number(l.Debit || 0), 0);
-  const totalC = lines.reduce((s, l) => s + Number(l.Credit || 0), 0);
+  if (!Fecha) throw new Error('Fecha requerida');
+  const dt = new Date(Fecha);
+  if (Number.isNaN(dt.getTime())) throw new Error('Fecha invalida');
+  const conceptoStr = String(Concepto || '').trim();
+  if (!conceptoStr) throw new Error('Concepto requerido');
+  if (conceptoStr.length > 200) throw new Error('Concepto demasiado largo (max 200)');
+  const docNum = SupportDocNumber ? String(SupportDocNumber).trim() : null;
+  if (docNum && docNum.length > 100) throw new Error('Numero de documento soporte demasiado largo (max 100)');
+  const docDesc = SupportDocDescription ? String(SupportDocDescription).trim() : null;
+  if (docDesc && docDesc.length > 300) throw new Error('Descripcion de documento soporte demasiado larga (max 300)');
+  if (!Array.isArray(lines) || lines.length === 0) throw new Error('Asiento sin lineas');
+  if (lines.length < 2) throw new Error('El asiento requiere al menos dos lineas');
+
+  // Validar periodo fiscal
+  const year = dt.getUTCFullYear();
+  const month = dt.getUTCMonth() + 1;
+  const periodRows = await dataSource.query('SELECT "Closed" FROM ac."FiscalPeriod" WHERE "Year"=$1 AND "Month"=$2', [year, month]);
+  if (!periodRows || periodRows.length === 0) throw new Error('Periodo fiscal no configurado');
+  if (periodRows[0]?.Closed) throw new Error('Periodo fiscal cerrado');
+
+  const accountIds = new Set();
+  let totalD = 0;
+  let totalC = 0;
+  for (const l of lines) {
+    const accId = Number(l.AccountId);
+    if (!Number.isInteger(accId) || accId <= 0) throw new Error('Cuenta invalida');
+    accountIds.add(accId);
+    const debit = Number(l.Debit || 0);
+    const credit = Number(l.Credit || 0);
+    if (debit < 0 || credit < 0) throw new Error('Montos no pueden ser negativos');
+    if (debit > 0 && credit > 0) throw new Error('Una linea no puede tener debito y credito simultaneamente');
+    if (debit === 0 && credit === 0) throw new Error('Cada linea debe tener debito o credito');
+    if (l.Nota && String(l.Nota).length > 300) throw new Error('Nota demasiado larga (max 300)');
+    totalD += debit;
+    totalC += credit;
+  }
   if (Number(totalD.toFixed(2)) !== Number(totalC.toFixed(2))) throw new Error('Asiento desbalanceado');
+  if (Number(totalD.toFixed(2)) === 0) throw new Error('El asiento no puede ser de importe cero');
+
+  // Verificar cuentas existentes
+  const ids = Array.from(accountIds);
+  if (ids.length) {
+    const ph = ids.map((_, i) => `$${i + 1}`).join(',');
+    const rows = await dataSource.query(`SELECT "AccountId" FROM ac."Account" WHERE "AccountId" IN (${ph})`, ids);
+    const found = new Set((rows || []).map(r => Number(r.AccountId)));
+    const missing = ids.filter(id => !found.has(Number(id)));
+    if (missing.length) throw new Error(`Cuenta inexistente: ${missing[0]}`);
+  }
 
   const queryRunner = dataSource.createQueryRunner();
   await queryRunner.connect();
   try {
     await queryRunner.startTransaction();
     const jr = await queryRunner.manager.insert('JournalEntry', {
-      Fecha: new Date(Fecha || new Date()).toISOString(),
-      Concepto: Concepto || 'Asiento',
+      Fecha: dt.toISOString(),
+      Concepto: conceptoStr,
       RefType: RefType || null,
       RefId: RefId || null,
+      SupportDocNumber: docNum,
+      SupportDocDescription: docDesc,
       CreatedAt: new Date().toISOString(),
     });
     const JournalId = jr.identifiers[0].JournalId || jr.raw[0]?.JournalId;
     for (const l of lines) {
       await queryRunner.manager.insert('JournalLine', {
         JournalId,
-        AccountId: l.AccountId,
+        AccountId: Number(l.AccountId),
         Debit: Number(l.Debit || 0),
         Credit: Number(l.Credit || 0),
         VehicleId: l.VehicleId || null,
@@ -47,7 +93,7 @@ async function postJournal({ Fecha, Concepto, RefType, RefId, lines }) {
 }
 
 async function postSaleJournal({ sale, vehicle, saleTypeName }) {
-  const isCredit = (saleTypeName || '').toUpperCase().includes('CRÉDITO') || (saleTypeName || '').toUpperCase().includes('CREDITO') || (saleTypeName || '').includes('CRA');
+  const isCredit = (saleTypeName || '').toUpperCase().includes('CRA%DITO') || (saleTypeName || '').toUpperCase().includes('CREDITO') || (saleTypeName || '').includes('CRA');
   const cashAcct = await getSystemAccount('CASH');
   const bankAcct = await getSystemAccount('BANK');
   const arAcct = await getSystemAccount('AR');
@@ -60,7 +106,7 @@ async function postSaleJournal({ sale, vehicle, saleTypeName }) {
   const debitCashOrAr = isCredit ? { AccountId: arAcct, Debit: price, Credit: 0 } : { AccountId: cashAcct, Debit: price, Credit: 0 };
   return postJournal({
     Fecha: sale.Fecha,
-    Concepto: `Venta vehículo ${vehicle?.Marca || ''} ${vehicle?.Modelo || ''}`.trim(),
+    Concepto: `Venta vehiculo ${vehicle?.Marca || ''} ${vehicle?.Modelo || ''}`.trim(),
     RefType: 'SALE',
     RefId: sale.SaleId,
     lines: [
@@ -93,7 +139,7 @@ async function postPurchaseJournal({ purchase, isCredit }) {
   const creditAccount = isCredit && apAcct ? apAcct : cashAcct;
   return postJournal({
     Fecha: purchase.Fecha,
-    Concepto: isCredit ? 'Compra de vehículo (crédito)' : 'Compra de vehículo',
+    Concepto: isCredit ? 'Compra de vehiculo (credito)' : 'Compra de vehiculo',
     RefType: 'PURCHASE', RefId: purchase.PurchaseId,
     lines: [
       { AccountId: invAcct, Debit: Number(purchase.CostoTotal||0), Credit: 0 },
@@ -104,7 +150,6 @@ async function postPurchaseJournal({ purchase, isCredit }) {
 
 async function postExpenseJournal({ expense, categoryAccountId }) {
   const accountId = categoryAccountId;
-  // Prefer BANK for non-cash? For now assume cash unless category indicates otherwise
   const cashAcct = await getSystemAccount('CASH');
   return postJournal({
     Fecha: expense.Fecha,

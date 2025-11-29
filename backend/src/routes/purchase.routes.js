@@ -6,7 +6,7 @@ const { logAction } = require('../services/audit.service');
 const router = express.Router();
 
 // Listar compras
-router.get('/', requireRole('DueA�o','Contador'), async (req, res) => {
+router.get('/', requireRole('Due\u00f1o','Contador'), async (req, res) => {
   try {
     const items = await listPurchases({ vehicleId: req.query.vehicleId });
     res.json(items);
@@ -16,8 +16,8 @@ router.get('/', requireRole('DueA�o','Contador'), async (req, res) => {
   }
 });
 
-// Registrar compra (DueA�o o Contador)
-router.post('/', requireRole('DueA�o', 'Contador'), async (req, res) => {
+// Registrar compra (Due\u00f1o o Contador)
+router.post('/', requireRole('Due\u00f1o', 'Contador'), async (req, res) => {
   try {
     const p = await createPurchase(req.body);
     await logAction({ userId: req.user?.id, action: 'CREATE', entity: 'Purchase', entityId: p.PurchaseId, dataAfter: p, ip: req.ip });
@@ -29,7 +29,7 @@ router.post('/', requireRole('DueA�o', 'Contador'), async (req, res) => {
 });
 
 // Balance de compra
-router.get('/:id/balance', requireRole('DueA�o','Contador'), async (req, res) => {
+router.get('/:id/balance', requireRole('Due\u00f1o','Contador'), async (req, res) => {
   try {
     const out = await getPurchaseBalance(req.params.id);
     res.json(out);
@@ -40,7 +40,7 @@ router.get('/:id/balance', requireRole('DueA�o','Contador'), async (req, res) 
 });
 
 // Pago de compra (AP -> CASH/BANK)
-router.post('/:id/payments', requireRole('DueA�o','Contador'), async (req, res) => {
+router.post('/:id/payments', requireRole('Due\u00f1o','Contador'), async (req, res) => {
   try {
     const out = await addPurchasePayment(req.params.id, req.body);
     await logAction({

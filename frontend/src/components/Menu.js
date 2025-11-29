@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import '../App.css';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -12,16 +12,17 @@ const Menu = ({
   onOpenPurchases,
   onOpenUsers,
   onOpenClients,
-  onOpenAuditLog,
   onLogout,
   role,
   isOpen,
   isMobile,
   toggleSidebar,
 }) => {
-  const isOwner = role === 'Dueño' || role === 'DueAño';
-  const isSeller = role === 'Vendedor';
-  const isAccountant = role === 'Contador';
+  const normalizedRole = typeof role === 'string' ? role.normalize('NFC') : '';
+  const isOwner = normalizedRole === 'Due\u00f1o';
+  const isSeller = normalizedRole === 'Vendedor';
+  const isAccountant = normalizedRole === 'Contador';
+  const roleLabel = normalizedRole || role || '';
 
   return (
     <>
@@ -73,7 +74,7 @@ const Menu = ({
               {(isOwner || isAccountant) && (
                 <button className="sidebar-item" onClick={onOpenExpenses}>
                   <span className="sidebar-icon">💸</span>
-                  <span>Gastos</span>
+                  <span>Gastos de mantenimiento</span>
                 </button>
               )}
 
@@ -87,14 +88,7 @@ const Menu = ({
               {(isOwner || isAccountant) && (
                 <button className="sidebar-item" onClick={onOpenJournal}>
                   <span className="sidebar-icon">📘</span>
-                  <span>Bitácora GL</span>
-                </button>
-              )}
-
-              {(isOwner || isAccountant) && (
-                <button className="sidebar-item" onClick={onOpenAuditLog}>
-                  <span className="sidebar-icon">📝</span>
-                  <span>Audit Log</span>
+                  <span>Contabilidad</span>
                 </button>
               )}
 
@@ -123,7 +117,7 @@ const Menu = ({
             </nav>
 
             <div className="sidebar-footer">
-              <p className="sidebar-role">{role ? `Rol: ${role}` : ''}</p>
+              <p className="sidebar-role">{roleLabel ? `Rol: ${roleLabel}` : ''}</p>
               <button className="sidebar-logout" onClick={onLogout}>
                 Cerrar sesión
               </button>
@@ -136,4 +130,5 @@ const Menu = ({
 };
 
 export default Menu;
+
 

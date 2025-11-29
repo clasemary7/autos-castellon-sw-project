@@ -237,6 +237,60 @@ async function balanceFromGL(atDate) {
   return { at, groups, totals };
 }
 
+async function trialBalance(atDate) {
+  const at = atDate || new Date().toISOString().slice(0, 10);
+  const sql = `
+    SELECT a."Code", a."Name",
+           SUM(COALESCE(l."Debit",0)) AS debit,
+           SUM(COALESCE(l."Credit",0)) AS credit
+    FROM ac."JournalLine" l
+    JOIN ac."JournalEntry" j ON j."JournalId" = l."JournalId"
+    JOIN ac."Account" a ON a."AccountId" = l."AccountId"
+    WHERE j."Fecha" <= $1
+    GROUP BY a."Code", a."Name"
+    ORDER BY a."Code" ASC`;
+  const rows = await dataSource.query(sql, [at]);
+  const mapped = rows.map(r => {
+    const debit = Number(r.debit || 0);
+    const credit = Number(r.credit || 0);
+    return {
+      Code: r.Code,
+      Name: r.Name,
+      Debit: Number(debit.toFixed(2)),
+      Credit: Number(credit.toFixed(2)),
+      Balance: Number((debit - credit).toFixed(2)),
+    };
+  });
+  const totals = mapped.reduce((acc, r) => {
+    acc.debit += r.Debit;
+    acc.credit += r.Credit;
+    acc.balance += r.Balance;
+    return acc;
+  }, { debit: 0, credit: 0, balance: 0 });
+  totals.debit = Number(totals.debit.toFixed(2));
+  totals.credit = Number(totals.credit.toFixed(2));
+  totals.balance = Number(totals.balance.toFixed(2));
+  return { at, rows: mapped, totals };
+}
+
+async function trialBalanceEntries({ code, from, to }) {
+  if (!code || typeof code !== 'string') return [];
+  const vals = [code];
+  let where = 'a."Code" = $1';
+  let i = 2;
+  if (from) { where += ` AND j."Fecha" >= $${i++}`; vals.push(from); }
+  if (to) { where += ` AND j."Fecha" <= $${i++}`; vals.push(to); }
+  const sql = `
+    SELECT j."JournalId", j."Fecha", j."Concepto",
+           l."Debit", l."Credit", l."Nota", j."RefType", j."RefId"
+    FROM ac."JournalLine" l
+    JOIN ac."JournalEntry" j ON j."JournalId" = l."JournalId"
+    JOIN ac."Account" a ON a."AccountId" = l."AccountId"
+    WHERE ${where}
+    ORDER BY j."Fecha" DESC, j."JournalId" DESC`;
+  return dataSource.query(sql, vals);
+}
+
 async function incomeFromGL({ from, to, clientId, sellerId } = {}) {
   const { where, vals, saleJoin } = buildIncomeQuery({ from, to, clientId, sellerId });
   const sql = `
@@ -333,6 +387,20 @@ async function incomeFromGL({ from, to, clientId, sellerId } = {}) {
 }
 
 // Compras por periodo (JSON)
+
+// Detalle de asientos por cuenta en la balanza
+router.get('/trial-balance/:code/entries', async (req, res) => {
+  try {
+    const code = req.params.code;
+    const { from, to } = req.query;
+    const rows = await trialBalanceEntries({ code, from, to });
+    res.json(rows);
+  } catch (err) {
+    console.error('GET /reports/trial-balance/:code/entries error:', err);
+    res.status(500).json({ message: 'Error interno' });
+  }
+});
+
 router.get('/purchases', async (req, res) => {
   try {
     const { from, to } = req.query;
@@ -340,7 +408,7 @@ router.get('/purchases', async (req, res) => {
     if (from) { where += ` AND p."Fecha" >= $${i++}`; vals.push(from); }
     if (to) { where += ` AND p."Fecha" <= $${i++}`; vals.push(to); }
     const sql = `
-      SELECT p."PurchaseId", p."Fecha", p."Proveedor", p."CostoTotal", v."Marca", v."Modelo"
+      SELECT p."PurchaseId", p."Fecha", p."Proveedor", p."CostoTotal", p."NumeroRecibo", v."Marca", v."Modelo", v."Placa", v."NumeroChasis", v."NumeroMotor"
       FROM ac."Purchase" p
       LEFT JOIN ac."Vehicle" v ON v."VehicleId" = p."VehicleId"
       WHERE ${where}
@@ -361,7 +429,7 @@ router.get('/purchases/pdf', async (req, res) => {
     if (from) { where += ` AND p."Fecha" >= $${i++}`; vals.push(from); }
     if (to) { where += ` AND p."Fecha" <= $${i++}`; vals.push(to); }
     const sql = `
-      SELECT p."PurchaseId", p."Fecha", p."Proveedor", p."CostoTotal", v."Marca", v."Modelo"
+      SELECT p."PurchaseId", p."Fecha", p."Proveedor", p."CostoTotal", p."NumeroRecibo", v."Marca", v."Modelo", v."Placa", v."NumeroChasis", v."NumeroMotor"
       FROM ac."Purchase" p
       LEFT JOIN ac."Vehicle" v ON v."VehicleId" = p."VehicleId"
       WHERE ${where}
@@ -369,9 +437,13 @@ router.get('/purchases/pdf', async (req, res) => {
     const rows = await dataSource.query(sql, vals);
     listPDF(res, 'Reporte de Compras', [
       { header: 'Fecha', width: 90, get: r => formatDate(r.Fecha) },
-      { header: 'Vehículo', width: 140, get: r => `${r.Marca || ''} ${r.Modelo || ''}`.trim() },
+      { header: 'Vehiculo', width: 140, get: r => `${r.Marca || ''} ${r.Modelo || ''}`.trim() },
+      { header: 'Placa', width: 90, get: r => r.Placa || '' },
+      { header: 'Chasis', width: 110, get: r => r.NumeroChasis || '' },
+      { header: 'Motor', width: 110, get: r => r.NumeroMotor || '' },
       { header: 'Proveedor', width: 120, get: r => r.Proveedor || '' },
       { header: 'Costo', width: 80, get: r => `C$ ${currency(r.CostoTotal)}` },
+      { header: 'Recibo', width: 120, get: r => r.NumeroRecibo || '' },
       { header: 'CompraId', width: 150, get: r => r.PurchaseId },
     ], rows);
   } catch (err) {
@@ -388,7 +460,7 @@ router.get('/purchases/xlsx', async (req, res) => {
     if (from) { where += ` AND p."Fecha" >= $${i++}`; vals.push(from); }
     if (to) { where += ` AND p."Fecha" <= $${i++}`; vals.push(to); }
     const sql = `
-      SELECT p."PurchaseId", p."Fecha", p."Proveedor", p."CostoTotal", v."Marca", v."Modelo"
+      SELECT p."PurchaseId", p."Fecha", p."Proveedor", p."CostoTotal", p."NumeroRecibo", v."Marca", v."Modelo", v."Placa", v."NumeroChasis", v."NumeroMotor"
       FROM ac."Purchase" p
       LEFT JOIN ac."Vehicle" v ON v."VehicleId" = p."VehicleId"
       WHERE ${where}
@@ -396,9 +468,13 @@ router.get('/purchases/xlsx', async (req, res) => {
     const rows = await dataSource.query(sql, vals);
     const cols = [
       { header: 'Fecha', get: r => formatDate(r.Fecha) },
-      { header: 'Vehículo', get: r => `${r.Marca || ''} ${r.Modelo || ''}`.trim() },
+      { header: 'Vehiculo', get: r => `${r.Marca || ''} ${r.Modelo || ''}`.trim() },
+      { header: 'Placa', get: r => r.Placa || '' },
+      { header: 'Chasis', get: r => r.NumeroChasis || '' },
+      { header: 'Motor', get: r => r.NumeroMotor || '' },
       { header: 'Proveedor', get: r => r.Proveedor || '' },
       { header: 'Costo', get: r => Number(r.CostoTotal || 0) },
+      { header: 'Recibo', get: r => r.NumeroRecibo || '' },
       { header: 'CompraId', get: r => r.PurchaseId },
     ];
     const wb = workbookFromTable('Compras', cols, rows);
@@ -786,6 +862,66 @@ router.get('/balance-sheet/gl', async (req, res) => {
 });
 
 // Balance General (XLSX)
+
+// Trial balance (balanza de comprobacion)
+router.get('/trial-balance', async (req, res) => {
+  try {
+    const data = await trialBalance(req.query.at);
+    res.json(data);
+  } catch (err) {
+    console.error('GET /reports/trial-balance error:', err);
+    res.status(500).json({ message: 'Error interno' });
+  }
+});
+
+router.get('/trial-balance/pdf', async (req, res) => {
+  try {
+    const data = await trialBalance(req.query.at);
+    listPDF(res, 'Balanza de Comprobacion', [
+      { header: 'Codigo', width: 90, get: r => r.Code },
+      { header: 'Cuenta', width: 200, get: r => r.Name },
+      { header: 'Debe', width: 90, get: r => currency(r.Debit) },
+      { header: 'Haber', width: 90, get: r => currency(r.Credit) },
+      { header: 'Balance', width: 90, get: r => currency(r.Balance) },
+    ], data.rows);
+  } catch (err) {
+    console.error('GET /reports/trial-balance/pdf error:', err);
+    res.status(500).json({ message: 'Error interno' });
+  }
+});
+
+router.get('/trial-balance/xlsx', async (req, res) => {
+  try {
+    const data = await trialBalance(req.query.at);
+    const cols = [
+      { header: 'Codigo', get: r => r.Code },
+      { header: 'Cuenta', get: r => r.Name },
+      { header: 'Debe', get: r => r.Debit },
+      { header: 'Haber', get: r => r.Credit },
+      { header: 'Balance', get: r => r.Balance },
+    ];
+    const wb = workbookFromTable('Balanza', cols, data.rows);
+    sendWorkbook(res, wb, 'balanza-comprobacion.xlsx');
+  } catch (err) {
+    console.error('GET /reports/trial-balance/xlsx error:', err);
+    res.status(500).json({ message: 'Error interno' });
+  }
+});
+
+
+// Detalle de asientos por cuenta en la balanza
+router.get('/trial-balance/:code/entries', async (req, res) => {
+  try {
+    const code = req.params.code;
+    const { from, to } = req.query;
+    const rows = await trialBalanceEntries({ code, from, to });
+    res.json(rows);
+  } catch (err) {
+    console.error('GET /reports/trial-balance/:code/entries error:', err);
+    res.status(500).json({ message: 'Error interno' });
+  }
+});
+
 router.get('/balance-sheet/xlsx', async (req, res) => {
   try {
     const data = await balanceFromGL(req.query.at);
@@ -814,4 +950,3 @@ router.get('/balance-sheet/xlsx', async (req, res) => {
     res.status(500).json({ message: 'Error interno' });
   }
 });
-

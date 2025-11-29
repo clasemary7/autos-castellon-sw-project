@@ -11,14 +11,15 @@ import JournalPage from './components/JournalPage';
 import PurchasePage from './components/PurchasePage';
 import UsersPage from './components/UsersPage';
 import ClientsPage from './components/ClientsPage';
-import AuditLogPage from './components/AuditLogPage';
 
 import './App.css';
 import { useSidebar } from './components/hooks/useSidebar';
 
 function App() {
-  const [view, setView] = useState('login'); 
+  const [view, setView] = useState('login');
   const [role, setRole] = useState(null);
+  const [isCheckingSession, setIsCheckingSession] = useState(true);
+  const [sessionMessage, setSessionMessage] = useState('');
 
   // Keys to force re-render on refresh/open
   const [expensesKey, setExpensesKey] = useState(0);
@@ -29,35 +30,64 @@ function App() {
   const [purchaseKey, setPurchaseKey] = useState(0);
   const [usersKey, setUsersKey] = useState(0);
   const [clientsKey, setClientsKey] = useState(0);
-  const [auditKey, setAuditKey] = useState(0);
 
   const { isOpen, isMobile, toggleSidebar } = useSidebar();
 
   useEffect(() => {
     const token = localStorage.getItem('token');
-    const r = localStorage.getItem('role');
-    if (token) {
-      axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
-      setView('inventory'); 
-      setRole(r);
+    if (!token) {
+      setIsCheckingSession(false);
+      setView('login');
+      return;
     }
+    axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
+    verifySession(false);
   }, []);
 
-  function handleLoginSuccess({ role: r }) {
-    setRole(r);
-    setView('inventory');
+  async function verifySession(showMessageOnError = true) {
+    setIsCheckingSession(true);
+    try {
+      const { data } = await axios.get('/me');
+      setRole(data.role);
+      setView('inventory');
+      setSessionMessage('');
+    } catch (err) {
+      console.error('Session check failed', err?.response?.status || err?.message);
+      clearSession(showMessageOnError ? 'Tu sesion expiro, inicia nuevamente.' : '');
+    } finally {
+      setIsCheckingSession(false);
+    }
+  }
+
+  function clearSession(message = '') {
+    localStorage.removeItem('token');
+    localStorage.removeItem('role');
+    delete axios.defaults.headers.common['Authorization'];
+    setRole(null);
+    setView('login');
+    setSessionMessage(message);
+  }
+
+  function handleLoginSuccess({ token }) {
+    if (token) {
+      localStorage.setItem('token', token);
+      axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
+      verifySession(false);
+    } else {
+      clearSession();
+    }
   }
 
   function handleLogout() {
-    localStorage.removeItem('token');
-    localStorage.removeItem('role');
-    setRole(null);
-    setView('login');
+    clearSession();
   }
 
-  // Show login screen by itself
+  if (isCheckingSession) {
+    return <div className="loading-screen">Verificando sesion...</div>;
+  }
+
   if (view === 'login') {
-    return <Login onSuccess={handleLoginSuccess} />;
+    return <Login onSuccess={handleLoginSuccess} sessionError={sessionMessage} />;
   }
 
   return (
@@ -73,7 +103,6 @@ function App() {
         onOpenPurchases={() => { setPurchaseKey(Date.now()); setView('purchases'); }}
         onOpenUsers={() => { setUsersKey(Date.now()); setView('users'); }}
         onOpenClients={() => { setClientsKey(Date.now()); setView('clients'); }}
-        onOpenAuditLog={() => { setAuditKey(Date.now()); setView('audit'); }}
         onLogout={handleLogout}
 
         isOpen={isOpen}
@@ -115,13 +144,10 @@ function App() {
         {view === 'clients' && (
           <ClientsPage key={clientsKey} onLogout={handleLogout} />
         )}
-
-        {view === 'audit' && (
-          <AuditLogPage key={auditKey} onLogout={handleLogout} />
-        )}
       </div>
     </div>
   );
 }
 
 export default App;
+

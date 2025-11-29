@@ -20,10 +20,13 @@ const FinancialReportsPage = ({ onBack, onLogout }) => {
   const [at, setAt] = useState(new Date().toISOString().slice(0,10));
   const [isr, setIsr] = useState(null);
   const [bs, setBs] = useState(null);
+  const [tbAt, setTbAt] = useState(new Date().toISOString().slice(0,10));
+  const [tb, setTb] = useState(null);
   const [clientId, setClientId] = useState('');
   const [sellerId, setSellerId] = useState('');
   const [filters, setFilters] = useState({ clients: [], sellers: [] });
   const [error, setError] = useState('');
+  const [tbDetail, setTbDetail] = useState({ code: '', rows: [] });
   const formatCurrency = (value) => `C$ ${Number(value || 0).toLocaleString()}`;
   const formatPercent = (value) => (value == null ? '-' : `${(value * 100).toFixed(1)}%`);
   const sectionConfigs = [
@@ -111,6 +114,15 @@ const FinancialReportsPage = ({ onBack, onLogout }) => {
     }catch(e){setError('No se pudo exportar ER XLSX');}}
   async function exportBSPdf(){ try{ const r=await axios.get('/reports/balance-sheet/pdf',{headers,params:{at},responseType:'blob'}); const blob=new Blob([r.data],{type:'application/pdf'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='balance-general.pdf'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);}catch(e){setError('No se pudo exportar BG PDF');}}
   async function exportBSXlsx(){ try{ const r=await axios.get('/reports/balance-sheet/xlsx',{headers,params:{at},responseType:'blob'}); const blob=new Blob([r.data],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='balance-general.xlsx'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);}catch(e){setError('No se pudo exportar BG XLSX');}}
+  async function loadTB(){ try{ const r=await axios.get('/reports/trial-balance',{headers,params:{at:tbAt}}); setTb(r.data); }catch(e){ setError('No se pudo cargar balanza'); } }
+  async function exportTBPdf(){ try{ const r=await axios.get('/reports/trial-balance/pdf',{headers,params:{at:tbAt},responseType:'blob'}); const blob=new Blob([r.data],{type:'application/pdf'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='balanza-comprobacion.pdf'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);}catch(e){ setError('No se pudo exportar balanza PDF'); } }
+  async function exportTBXlsx(){ try{ const r=await axios.get('/reports/trial-balance/xlsx',{headers,params:{at:tbAt},responseType:'blob'}); const blob=new Blob([r.data],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='balanza-comprobacion.xlsx'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);}catch(e){ setError('No se pudo exportar balanza XLSX'); } }
+  async function loadTBDetail(code){
+    try{
+      const r = await axios.get(`/reports/trial-balance/${encodeURIComponent(code)}/entries`, { headers, params:{ to: tbAt } });
+      setTbDetail({ code, rows: r.data || [] });
+    }catch(e){ setError('No se pudo cargar detalle de la cuenta'); }
+  }
 
   return (
     <div className="page-wrapper">
@@ -310,6 +322,94 @@ const FinancialReportsPage = ({ onBack, onLogout }) => {
                   })}
                 </tbody>
               </table>
+            </div>
+          )}
+        </div>
+        <div>
+          <h3>Balanza de comprobacion</h3>
+          <div style={{ display:'flex', gap:8, marginBottom:8, flexWrap:'wrap' }}>
+            <input type="date" className="input" value={tbAt} onChange={e=>setTbAt(e.target.value)} />
+            <button className="btn" onClick={loadTB}>Calcular</button>
+            <button className="btn" onClick={exportTBPdf}>PDF</button>
+            <button className="btn" onClick={exportTBXlsx}>Excel</button>
+          </div>
+          {tb && (
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Codigo</th>
+                    <th>Cuenta</th>
+                    <th className="text-right">Debe</th>
+                    <th className="text-right">Haber</th>
+                    <th className="text-right">Balance</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tb.rows?.map((r) => (
+                    <tr key={r.Code}>
+                      <td>{r.Code}</td>
+                      <td>{r.Name}</td>
+                      <td className="text-right">{formatCurrency(r.Debit)}</td>
+                      <td className="text-right">{formatCurrency(r.Credit)}</td>
+                      <td className="text-right">{formatCurrency(r.Balance)}</td>
+                      <td>
+                        <button className="btn" type="button" onClick={()=>loadTBDetail(r.Code)}>Ver detalle</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                {tb.totals && (
+                  <tfoot>
+                    <tr>
+                      <td colSpan={2}><strong>Totales</strong></td>
+                      <td className="text-right"><strong>{formatCurrency(tb.totals.debit)}</strong></td>
+                      <td className="text-right"><strong>{formatCurrency(tb.totals.credit)}</strong></td>
+                      <td className="text-right"><strong>{formatCurrency(tb.totals.balance)}</strong></td>
+                      <td></td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          )}
+          {tbDetail.code && (
+            <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.35)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:1000 }}>
+              <div style={{ background:'#fff', padding:16, borderRadius:8, maxWidth:700, width:'90%', maxHeight:'80vh', overflowY:'auto', textAlign:'left' }}>
+                <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:8 }}>
+                  <h4 style={{ margin:0 }}>Detalle {tbDetail.code}</h4>
+                  <button className="btn" onClick={()=>setTbDetail({ code:'', rows: [] })}>Cerrar</button>
+                </div>
+                <div className="table-wrap">
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>Fecha</th>
+                        <th>JournalId</th>
+                        <th>Concepto</th>
+                        <th className="text-right">Debe</th>
+                        <th className="text-right">Haber</th>
+                        <th>Nota</th>
+                        <th>Ref</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {tbDetail.rows.map((d, idx) => (
+                        <tr key={`${d.JournalId}-${idx}`}>
+                          <td>{(d.Fecha || '').slice(0,10)}</td>
+                          <td>{d.JournalId}</td>
+                          <td>{d.Concepto || ''}</td>
+                          <td className="text-right">{formatCurrency(d.Debit || 0)}</td>
+                          <td className="text-right">{formatCurrency(d.Credit || 0)}</td>
+                          <td>{d.Nota || ''}</td>
+                          <td>{[d.RefType, d.RefId].filter(Boolean).join(' - ')}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
           )}
         </div>

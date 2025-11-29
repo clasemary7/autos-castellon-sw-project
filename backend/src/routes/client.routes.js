@@ -15,8 +15,8 @@ router.get('/:id', async (req, res) => {
   catch(err){ console.error('GET /clients/:id error:', err); res.status(500).json({ message: 'Error interno' }); }
 });
 
-// Crear/actualizar: DueA�o o Vendedor o Contador
-router.post('/', requireRole('DueA�o','Vendedor','Contador'), async (req, res) => {
+// Crear/actualizar: Due\u00f1o o Vendedor o Contador
+router.post('/', requireRole('Due\u00f1o','Vendedor','Contador'), async (req, res) => {
   try {
     const c = await createClient(req.body);
     await logAction({ userId: req.user?.id, action: 'CREATE', entity: 'Client', entityId: c.ClientId, dataAfter: c, ip: req.ip });
@@ -25,7 +25,7 @@ router.post('/', requireRole('DueA�o','Vendedor','Contador'), async (req, res)
   catch(err){ res.status(err.status||400).json({ message: err.message || 'Datos invA�lidos' }); }
 });
 
-router.put('/:id', requireRole('DueA�o','Vendedor','Contador'), async (req, res) => {
+router.put('/:id', requireRole('Due\u00f1o','Vendedor','Contador'), async (req, res) => {
   try {
     const before = await getClient(req.params.id);
     const c = await updateClient(req.params.id, req.body);
@@ -35,7 +35,7 @@ router.put('/:id', requireRole('DueA�o','Vendedor','Contador'), async (req, re
   catch(err){ res.status(err.status||400).json({ message: err.message || 'Datos invA�lidos' }); }
 });
 
-router.delete('/:id', requireRole('DueA�o'), async (req, res) => {
+router.delete('/:id', requireRole('Due\u00f1o'), async (req, res) => {
   try {
     const before = await getClient(req.params.id);
     await removeClient(req.params.id);

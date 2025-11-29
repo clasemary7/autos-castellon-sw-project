@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import axios from 'axios';
 
-const Login = ({ onSuccess }) => {
+const Login = ({ onSuccess, sessionError = '' }) => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -16,7 +16,7 @@ const Login = ({ onSuccess }) => {
       localStorage.setItem('role', role);
       axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
       console.log('Login successful:', response.data);
-      if (typeof onSuccess === 'function') onSuccess({ role });
+      if (typeof onSuccess === 'function') onSuccess({ token, role });
     } catch (err) {
       setError('Credenciales inválidas');
     }
@@ -64,6 +64,7 @@ const Login = ({ onSuccess }) => {
           <button type="submit" className="login-button">LOGIN</button>
         </form>
         {error && <p className="error-message">{error}</p>}
+        {!error && sessionError && <p className="error-message">{sessionError}</p>}
         {/* Enlace de "¿Olvidó la contraseña?" eliminado */}
       </div>
     </div>

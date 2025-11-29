@@ -1,7 +1,8 @@
-require('dotenv').config();
+﻿require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const jwt = require('jsonwebtoken');
+const { requireEnv, parseAllowedOrigins, normalizeOrigin } = require('./src/utils/config');
 const { dataSource } = require('./src/db/data-source');
 const { validateCredentials, findUserById } = require('./src/services/auth.service');
 const { authenticateJWT, requireRole } = require('./src/middleware/auth');
@@ -19,9 +20,33 @@ const auditRoutes = require('./src/routes/audit.routes');
 
 const app = express();
 const PORT = 5000; // Use 5000 to avoid conflict with React
-const JWT_SECRET = process.env.JWT_SECRET || 'your_jwt_secret_key';
 
-app.use(cors());
+let JWT_SECRET;
+try {
+  JWT_SECRET = requireEnv('JWT_SECRET', 'JWT_SECRET must be defined (set it in backend/.env before starting the server).');
+} catch (err) {
+  console.error(err.message);
+  process.exit(1);
+}
+
+const allowedOrigins = parseAllowedOrigins(process.env.CORS_ALLOWED_ORIGINS, 'http://localhost:3000');
+const allowAllOrigins = allowedOrigins.includes('*');
+const allowedOriginSet = new Set(allowedOrigins.filter((origin) => origin !== '*'));
+const corsOptions = {
+  origin: allowAllOrigins
+    ? true
+    : (origin, callback) => {
+        const normalizedOrigin = normalizeOrigin(origin);
+        if (!origin || allowedOriginSet.has(normalizedOrigin)) {
+          return callback(null, true);
+        }
+        console.warn(`Blocked CORS request from origin: ${origin}`);
+        return callback(new Error('Not allowed by CORS'));
+      },
+  credentials: true,
+};
+
+app.use(cors(corsOptions));
 app.use(express.json());
 
 // Health check
@@ -34,7 +59,7 @@ app.post('/login', async (req, res) => {
     const u = typeof username === 'string' ? username.trim() : '';
     const p = typeof password === 'string' ? password : '';
     const user = await validateCredentials(u, p);
-    if (!user) return res.status(401).json({ message: 'Credenciales inválidas' });
+    if (!user) return res.status(401).json({ message: 'Credenciales inv\u00e1lidas' });
 
     const token = jwt.sign({ id: user.UserId, role: user.role?.Name }, JWT_SECRET, {
       expiresIn: '1h',
@@ -75,13 +100,13 @@ dataSource
     app.use(
       '/audit-log',
       authenticateJWT,
-      requireRole('Dueño', 'DueAño', 'Contador'),
+      requireRole('Due\u00f1o', 'Contador'),
       auditRoutes
     );
     app.use(
       '/reports',
       authenticateJWT,
-      requireRole('Dueño', 'DueAño', 'Contador'),
+      requireRole('Due\u00f1o', 'Contador'),
       reportRoutes
     );
     app.use('/dashboard', authenticateJWT, dashboardRoutes);

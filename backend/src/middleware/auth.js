@@ -1,5 +1,21 @@
 const jwt = require('jsonwebtoken');
 
+const OWNER_ROLE = 'Due\u00f1o';
+const OWNER_ROLE_ALIASES = new Set([
+  OWNER_ROLE.toLowerCase(),
+  'duea\u00f1o',
+  'duea\ufffdo',
+  'dueno',
+]);
+
+function normalizeRole(role) {
+  if (!role) return '';
+  const value = typeof role === 'string' ? role.normalize('NFC') : String(role);
+  const lower = value.toLowerCase();
+  if (OWNER_ROLE_ALIASES.has(lower)) return OWNER_ROLE;
+  return value;
+}
+
 function authenticateJWT(req, res, next) {
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
@@ -9,17 +25,18 @@ function authenticateJWT(req, res, next) {
     req.user = payload; // { id, role }
     next();
   } catch (err) {
-    return res.status(401).json({ message: 'Token inválido' });
+    return res.status(401).json({ message: 'Token inv\u00e1lido' });
   }
 }
 
 function requireRole(...roles) {
+  const normalizedRoles = roles.map(normalizeRole);
   return (req, res, next) => {
     if (!req.user) return res.status(401).json({ message: 'No autorizado' });
-    if (!roles.includes(req.user.role)) return res.status(403).json({ message: 'Prohibido' });
+    const userRole = normalizeRole(req.user.role);
+    if (!normalizedRoles.includes(userRole)) return res.status(403).json({ message: 'Prohibido' });
     next();
   };
 }
 
 module.exports = { authenticateJWT, requireRole };
-

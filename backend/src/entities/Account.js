@@ -9,6 +9,7 @@ module.exports = new EntitySchema({
     Code: { type: String },
     Name: { type: String },
     Type: { type: String },
+    Level: { type: String, nullable: false, default: 'DETALLE' },
     ParentId: { type: Number, nullable: true },
     IsActive: { type: Boolean, default: true },
   },

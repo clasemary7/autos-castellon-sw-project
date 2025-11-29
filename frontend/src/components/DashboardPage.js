@@ -193,7 +193,7 @@ const DashboardPage = ({ onBack, onLogout }) => {
           <div className="menu-item" style={{ minHeight:300 }}>
             <strong style={{ display:'block', marginBottom:8 }}>Barras comparativas</strong>
             <div style={{ width:'100%', height:240 }}>
-              <ResponsiveContainer>
+              <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={barData} margin={{ top:10, right:10, bottom:5, left:0 }}>
                   <XAxis dataKey="name" />
                   <YAxis />
@@ -211,7 +211,7 @@ const DashboardPage = ({ onBack, onLogout }) => {
           <div className="menu-item" style={{ minHeight:300 }}>
             <strong style={{ display:'block', marginBottom:8 }}>Distribuci&oacute;n resultados</strong>
             <div style={{ width:'100%', height:240 }}>
-              <ResponsiveContainer>
+              <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
                     data={pieData.length ? pieData : [{ name: 'Sin datos', value: 1, color: '#b0bec5' }]}
@@ -237,7 +237,7 @@ const DashboardPage = ({ onBack, onLogout }) => {
         <div className="menu-item" style={{ marginTop:16 }}>
           <strong style={{ display:'block', marginBottom:8 }}>Tendencia mensual (Ingresos vs Gastos vs Utilidad)</strong>
           <div style={{ width:'100%', height:280 }}>
-            <ResponsiveContainer>
+            <ResponsiveContainer width="100%" height="100%">
               <LineChart data={trendChartData}>
                 <CartesianGrid strokeDasharray="3 3" />
                 <XAxis dataKey="displayLabel" />
@@ -257,7 +257,7 @@ const DashboardPage = ({ onBack, onLogout }) => {
         <div className="menu-item" style={{ marginTop:16 }}>
           <strong style={{ display:'block', marginBottom:8 }}>Estado del inventario</strong>
           <div style={{ width:'100%', height:260 }}>
-            <ResponsiveContainer>
+            <ResponsiveContainer width="100%" height="100%">
               <BarChart data={inventoryBarData}>
                 <XAxis dataKey="name" />
                 <YAxis allowDecimals={false} />
