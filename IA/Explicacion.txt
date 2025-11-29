@@ -1,0 +1,234 @@
+IAs_Autolote — API de Predicción y Recomendaciones Financieras
+
+## LIBRERÍAS Y SU PROPÓSITO
+
+Este proyecto utiliza las siguientes librerías de Python:
+
+* Flask: Framework web para crear la API REST. Permite definir rutas, recibir solicitudes HTTP y devolver respuestas JSON.
+* Flask-CORS: Habilita Cross-Origin Resource Sharing para permitir que un frontend (por ejemplo React) haga peticiones a la API desde otro puerto o dominio.
+* SQLAlchemy: ORM (Object Relational Mapper) para interactuar con PostgreSQL mediante clases Python en lugar de SQL crudo.
+* psycopg2-binary: Driver que permite a SQLAlchemy conectarse a PostgreSQL.
+* pandas: Manejo y manipulación de datos tabulares para procesar históricos de ventas.
+* numpy: Cálculos numéricos y matemáticos necesarios para entrenamiento de modelos y métricas.
+* scikit-learn: Librería de machine learning para construir modelos de regresión (Decision Tree y Random Forest).
+* python-dateutil: Para manipulación avanzada de fechas, como sumar meses o convertir periodos.
+* logging: Para registrar información de depuración, entrenamiento de modelos y errores.
+
+Cada librería se incluyó con un propósito concreto: Flask y Flask-CORS para exponer la API, SQLAlchemy y psycopg2-binary para la conexión con la base de datos, pandas y numpy para procesar datos históricos, scikit-learn para los modelos de predicción, y python-dateutil para manejar fechas de manera flexible.
+
+---
+
+## INSTALACIÓN Y EJECUCIÓN
+
+1. Crear y activar entorno virtual:
+
+Windows:
+
+```
+python -m venv .venv
+.\.venv\Scripts\activate
+```
+
+Linux/macOS:
+
+```
+python -m venv .venv
+source .venv/bin/activate
+```
+
+2. Instalar dependencias:
+
+```
+pip install -r requirements.txt
+```
+
+O instalación editable si se van a hacer modificaciones:
+
+```
+pip install -e .
+```
+
+3. Ejecutar la API desde la raíz del proyecto:
+
+```
+python -m ias.App
+```
+
+> Nota: No ejecutar `App.py` directamente dentro de `ias/`, porque los imports relativos necesitan que Python reconozca la carpeta como paquete.
+
+4. Preparar base de datos:
+
+* PostgreSQL.
+* Esquema: `ac`.
+* Tabla principal: `Sale` con columnas `SaleId`, `VehicleId`, `Fecha`, `Precio`.
+* Cargar datos históricos para entrenamiento de modelos.
+
+---
+
+## ESTRUCTURA DEL PROYECTO
+
+IAS software/
+├─ ias/
+│  ├─ **init**.py         # Hace que la carpeta sea un paquete Python
+│  ├─ App.py              # Punto de entrada del microservicio Flask
+│  ├─ ml_models.py        # Modelos de regresión y recomendaciones financieras
+│  ├─ models.py           # Clases SQLAlchemy y conexión a la base de datos
+│  └─ utils.py            # Validaciones de fechas y enteros positivos
+├─ Test/                  # Scripts de prueba locales
+├─ requirements.txt       # Dependencias del proyecto
+├─ setup.py               # Instalación editable y declaración de paquetes
+└─ README.txt             # Este archivo
+
+> `__init__.py` es necesario para que Python trate `ias/` como paquete y permita usar imports relativos (`from .ml_models import RegressionAI`).
+
+---
+
+## ENDPOINTS Y LÓGICA
+
+1. /test_db (GET)
+
+* Prueba la conexión a la base de datos y devuelve la cantidad de registros en la tabla Sale.
+* GET porque solo consulta datos, no modifica nada.
+* Lógica:
+  count = session.query(Sale).count()
+* Respuesta:
+  { "message": "Conectado. Ventas en BD: X" }
+
+2. /regression/train_and_predict (POST)
+
+* Entrena los modelos de regresión y devuelve predicciones de ingresos y ventas a N meses.
+* POST porque envías datos (n_months) y se ejecuta acción que modifica el estado interno del modelo.
+* Lógica:
+
+  1. RegressionAI.load_data():
+
+     * Consulta ventas históricas de la BD.
+     * Agrupa por mes y calcula ingresos y número de ventas.
+  2. RegressionAI.train_models():
+
+     * Entrena Decision Tree o Random Forest para ingresos y ventas.
+     * Evalúa el modelo usando MAE, RMSE y R2.
+  3. RegressionAI.predict_future_months(n_months):
+
+     * Genera predicciones para los próximos N meses usando los modelos entrenados.
+* Respuesta ejemplo:
+  {
+  "training_results": { "ingresos": {...}, "ventas": {...} },
+  "predictions": [ {"month":"2025-12", "pred_ingresos":12345.0, "pred_ventas":12}, ... ]
+  }
+
+3. /recommendations (POST)
+
+* Recibe métricas financieras y devuelve recomendaciones para optimizar rentabilidad y flujo de caja.
+* POST porque se envían datos desde el cliente y la API genera respuesta basada en esos datos.
+* Lógica:
+
+  * Calcula ingresos, costos, margen bruto, gastos, flujo de caja.
+  * Evalúa indicadores financieros y asigna prioridades (ALTA, MEDIA, Mejorar, Excelente).
+* Respuesta ejemplo:
+  {
+  "metrics_recibidas": { "revenue":100000, "expenses":50000 },
+  "recommendation": "Prioridad MEDIA: Gastos operativos altos (50%). Optimizar gastos para mejorar eficiencia."
+  }
+
+---
+
+## INTEGRACIÓN CON FRONTEND (REACT)
+
+Para permitir que React haga peticiones a la API:
+
+1. Instalar CORS:
+   pip install flask-cors
+
+2. En App.py, agregar al inicio:
+   from flask_cors import CORS
+
+app = Flask("IAs_Autolote")
+CORS(app, resources={r"/*": {"origins": "*"}})
+
+3. Ejemplo fetch desde React:
+   const res = await fetch('[http://127.0.0.1:5000/regression/train_and_predict](http://127.0.0.1:5000/regression/train_and_predict)', {
+   method: 'POST',
+   headers: { 'Content-Type': 'application/json' },
+   body: JSON.stringify({ n_months: 6 })
+   });
+   const data = await res.json();
+   console.log(data);
+
+## EXPLICACIÓN DEL CÓDIGO — LÓGICA Y FUNCIONAMIENTO
+
+1. App.py
+----------
+- Punto de entrada de la API Flask.
+- Inicializa la aplicación con `Flask("IAs_Autolote")`.
+- Habilita CORS para permitir que un frontend React u otra aplicación consuma los endpoints.
+- Instancia las clases `RegressionAI` y `FinancialRecommendationsAI`.
+- Define los endpoints `/test_db`, `/regression/train_and_predict` y `/recommendations`.
+
+2. ml_models.py
+---------------
+- Contiene las clases principales de Inteligencia Artificial del proyecto:
+
+a. RegressionAI
+- Objetivo: predecir ingresos y número de ventas futuros.
+- Métodos:
+  - `load_data()`: Consulta la tabla `Sale` de la base de datos, agrupa las ventas por mes, calcula ingresos y número de ventas. Limpia datos nulos y transforma las fechas para regresión.
+  - `_get_model()`: Retorna un modelo de scikit-learn según el tipo elegido (`decision_tree` o `random_forest`, puse las opciones para ver cual sale mejor despues pero en teoria la mas recomendada es decision_tree).
+  - `_evaluate_model(y_true, y_pred)`: Calcula métricas de evaluación (MAE, RMSE, R2) para medir precisión del modelo.
+  - `train_models()`: Entrena modelos de ingresos y ventas usando `train_test_split`. Guarda modelos entrenados en memoria.
+  - `predict_future_months(n_months)`: Genera predicciones de ingresos y ventas para los próximos N meses usando los modelos entrenados.
+
+b. FinancialRecommendationsAI
+- Objetivo: generar recomendaciones financieras basadas en métricas enviadas por el frontend.
+- Evalúa indicadores como:
+  - Margen bruto (%)
+  - Flujo de caja
+  - Gastos operativos
+  - Inventario promedio
+- Según valores, genera mensajes de prioridad: ALTA, MEDIA, Mejorar o Excelente.
+- Permite que el dueño o contador tome decisiones rápidas sobre optimización de costos, precios y rotación de inventario.
+
+3. models.py
+-------------
+- Define las tablas y conexión a la base de datos usando SQLAlchemy.
+- `Base = declarative_base(metadata=MetaData(schema='ac'))`: Todas las tablas estarán bajo el esquema `ac`.
+- Clase `Sale`: representa la tabla principal de ventas, con columnas `SaleId`, `VehicleId`, `Fecha` y `Precio`.
+- Configura `engine` y `Session` para crear sesiones de consulta y ejecución de SQL de manera segura y centralizada.
+
+4. utils.py
+------------
+- Contiene funciones auxiliares para validación de datos:
+  - `validate_date(date_str)`: asegura que la fecha ingresada esté en formato `YYYY-MM-DD`.
+  - `validate_positive_int(value, name)`: verifica que un valor sea entero positivo, usado para `n_months` en predicciones.
+
+5. Endpoints y métodos HTTP
+----------------------------
+- `/test_db` — GET: solo consulta la base de datos. GET se usa porque no modifica nada.
+- `/regression/train_and_predict` — POST: recibe parámetros (como `n_months`) y ejecuta acciones que modifican el estado interno (entrena modelos). Por eso se usa POST.
+- `/recommendations` — POST: recibe métricas desde el cliente y genera recomendaciones basadas en cálculos internos. POST porque envías datos que la API procesa.
+
+6. Flujo de ejecución general
+-----------------------------
+1. El usuario envía una solicitud POST desde React o cualquier cliente.
+2. App.py recibe la solicitud, valida los datos con utils.py.
+3. Si es regresión, se llama a RegressionAI:
+   - Carga datos históricos desde la BD.
+   - Entrena los modelos y evalúa precisión.
+   - Devuelve predicciones para N meses.
+4. Si son recomendaciones financieras, se llama a FinancialRecommendationsAI:
+   - Analiza las métricas enviadas.
+   - Genera un mensaje de prioridad y recomendaciones.
+5. App.py envía la respuesta en formato JSON de vuelta al cliente.
+
+7. Por qué se estructuró así
+-----------------------------
+- Separación clara de responsabilidades:
+  - App.py: API y rutas.
+  - ml_models.py: lógica de IA.
+  - models.py: acceso a la base de datos.
+  - utils.py: validaciones y helpers.
+- Permite escalabilidad y mantenibilidad: si se agregan nuevos modelos o métricas, no hay que modificar la API.
+- Uso de clases de IA mantiene los modelos en memoria y facilita reentrenamiento y predicción.
+- Uso de SQLAlchemy garantiza portabilidad y evita escribir SQL repetitivo.
+- CORS habilitado permite integración sencilla con frontend React o cualquier cliente externo.
+>>>>>>> ca785d76c (API de ls IAS para el sistema del autolote Autos Castellon, con modelos de ias y readme propio para fines de explicacion del proyecto o segmento del proyecto)
