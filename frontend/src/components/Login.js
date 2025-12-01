@@ -6,19 +6,46 @@ const Login = ({ onSuccess, sessionError = '' }) => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [attempts, setAttempts] = useState(0);      // intentos fallidos
+  const [isBlocked, setIsBlocked] = useState(false); // cuenta bloqueada
+
+  const MAX_ATTEMPTS = 3;
 
   const handleLogin = async (e) => {
     e.preventDefault();
+
+    // Si ya está bloqueado, no hace nada
+    if (isBlocked) return;
+
     try {
       const response = await axios.post('/login', { username, password });
       const { token, role } = response.data;
+
       localStorage.setItem('token', token);
       localStorage.setItem('role', role);
       axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
       console.log('Login successful:', response.data);
+
+      // reset de errores e intentos al autenticar correctamente
+      setError('');
+      setAttempts(0);
+      setIsBlocked(false);
+
       if (typeof onSuccess === 'function') onSuccess({ token, role });
     } catch (err) {
-      setError('Credenciales inválidas');
+      setAttempts((prev) => {
+        const newAttempts = prev + 1;
+
+        if (newAttempts >= MAX_ATTEMPTS) {
+          setIsBlocked(true);
+          setError('Usuario bloqueado por demasiados intentos fallidos.');
+        } else {
+          const restantes = MAX_ATTEMPTS - newAttempts;
+          setError(`Credenciales inválidas. Intentos restantes: ${restantes}`);
+        }
+
+        return newAttempts;
+      });
     }
   };
 
@@ -40,6 +67,7 @@ const Login = ({ onSuccess, sessionError = '' }) => {
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               aria-label="Username"
+              disabled={isBlocked}
             />
           </div>
           <div className="input-group">
@@ -51,21 +79,29 @@ const Login = ({ onSuccess, sessionError = '' }) => {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               aria-label="Password"
+              disabled={isBlocked}
             />
             <button
               type="button"
               className="show-button"
               onClick={() => setShowPassword(!showPassword)}
               aria-label={showPassword ? 'Hide password' : 'Show password'}
+              disabled={isBlocked}
             >
               {showPassword ? 'HIDE' : 'SHOW'}
             </button>
           </div>
-          <button type="submit" className="login-button">LOGIN</button>
+          <button
+            type="submit"
+            className="login-button"
+            disabled={isBlocked}
+          >
+            LOGIN
+          </button>
         </form>
+
         {error && <p className="error-message">{error}</p>}
         {!error && sessionError && <p className="error-message">{sessionError}</p>}
-        {/* Enlace de "¿Olvidó la contraseña?" eliminado */}
       </div>
     </div>
   );
