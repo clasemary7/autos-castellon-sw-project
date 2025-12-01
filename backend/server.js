@@ -19,7 +19,7 @@ const clientRoutes = require('./src/routes/client.routes');
 const auditRoutes = require('./src/routes/audit.routes');
 
 const app = express();
-const PORT = process.env.PORT || 5000; // Allow Render/host to inject port, fallback for local dev
+const PORT = 5000; // Use 5000 to avoid conflict with React
 
 let JWT_SECRET;
 try {
