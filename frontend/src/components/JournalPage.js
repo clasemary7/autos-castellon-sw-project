@@ -163,7 +163,7 @@ const JournalPage = ({ onBack, onLogout }) => {
         {/*<button className="link-button" onClick={onBack}>← Menú</button>*/}
         <h2 style={{ margin: '0 12px' }}>Asientos</h2>
         {/*<button className="link-button" onClick={onLogout}>Cerrar sesión</button>*/}
-        <button className="btn danger" onClick={onLogout}>Cerrar sesión</button>
+        {/*<button className="btn danger" onClick={onLogout}>Cerrar sesión</button>*/}
       </div>
       {error && <div className="error">{error}</div>}
       {loading ? (
