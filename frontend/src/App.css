@@ -155,7 +155,9 @@
 
 /* === Sidebar Layout === */
 .sidebar {
-  position: relative;
+  position: fixed;
+  top : 0;
+  left : 0;
   width: 260px;
   min-width: 260px;
   height: 100%;
@@ -166,13 +168,12 @@
   justify-content: space-between;
   padding: 24px 18px;
   box-sizing: border-box;
-  z-index: 1;
+  z-index: 55;
   overflow-y: auto;        /* Activa el scroll vertical */
   overflow-x: hidden;  
 
   transition: transform 0.3s ease, opacity 0.3s ease;
 }
-
 
 .sidebar-footer {
   margin-top: auto;        /* Empuja el footer hacia abajo */
@@ -556,6 +557,32 @@ select.input {
   width: auto;
   font-weight: 600;
 }
+
+
+@media (min-width: 768px) { 
+  .sidebar {
+    /* En escritorio, queremos que empuje el contenido, no que flote encima */
+    position: relative; 
+    
+    /* Bajamos el z-index si es necesario, aunque 55 no molesta */
+    z-index: 1; 
+    
+    /* Aseguramos que se vea siempre en escritorio */
+    transform: none !important; 
+    width: 260px;
+  }
+
+  .sidebar-overlay {
+    /* En escritorio no necesitamos oscurecer el fondo */
+    display: none; 
+  }
+  
+  .hamburger-button {
+    /* Opcional: Ocultar el botón hamburguesa en escritorio si no lo usas */
+    display: none;
+  }
+}
+
 
 @media (min-width: 768px) {
   .sidebar {
