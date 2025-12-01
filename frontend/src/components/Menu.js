@@ -101,13 +101,6 @@ const Menu = ({
                 </button>
               )}
 
-              {(isDueño || isContador) && (
-                <button className="sidebar-item" onClick={onOpenAuditLog}>
-                  <span className="sidebar-icon">dY!</span>
-                  <span>Audit Log</span>
-                </button>
-              )}
-
               {/* Usuarios: Solo Dueño */}
               {isDueño && (
                 <button className="sidebar-item" onClick={onOpenUsers}>

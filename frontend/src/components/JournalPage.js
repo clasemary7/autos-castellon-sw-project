@@ -174,7 +174,7 @@ const JournalPage = ({ onBack, onLogout }) => {
           <div style={{ flex: 1 }}>
             <h3>Nuevo Asiento</h3>
             <form onSubmit={onSubmit}>
-              <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(200px,1fr))', gap:8 }}>
+              <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(260px,1fr))', gap:12 }}>
                 <div>
                   <label>Fecha</label>
                   <input type="date" name="Fecha" className="input" value={hdr.Fecha} onChange={onHdrChange} />
@@ -187,7 +187,7 @@ const JournalPage = ({ onBack, onLogout }) => {
                   <label>N° doc. soporte</label>
                   <input name="SupportDocNumber" className="input" value={hdr.SupportDocNumber} onChange={onHdrChange} />
                 </div>
-                <div>
+                <div style={{ gridColumn: '1 / -1' }}>
                   <label>Descripcion doc. soporte</label>
                   <input name="SupportDocDescription" className="input" value={hdr.SupportDocDescription} onChange={onHdrChange} />
                 </div>
