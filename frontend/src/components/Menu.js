@@ -53,6 +53,14 @@ const Menu = ({
               {/* GESTIÓN */}
               <p className="sidebar-section">GESTIÓN</p>
 
+              {/* Inventario: Dueño, Vendedor */}
+              {(isDueño || isVendedor) && (
+                <button className="sidebar-item" onClick={onOpenInventory}>
+                  <span className="sidebar-icon">📦</span>
+                  <span>Inventario</span>
+                </button>
+              )}
+
               {/* Ventas: Dueño, Vendedor, Contador */}
               {(isDueño || isVendedor || isContador) && (
                 <button className="sidebar-item" onClick={onOpenSales}>
@@ -61,13 +69,7 @@ const Menu = ({
                 </button>
               )}
 
-              {/* Inventario: Dueño, Vendedor */}
-              {(isDueño || isVendedor) && (
-                <button className="sidebar-item" onClick={onOpenInventory}>
-                  <span className="sidebar-icon">📦</span>
-                  <span>Inventario</span>
-                </button>
-              )}
+              
 
               {/* Clientes: Dueño, Vendedor */}
               {(isDueño || isVendedor) && (
@@ -97,7 +99,7 @@ const Menu = ({
               {(isDueño || isContador) && (
                 <button className="sidebar-item" onClick={onOpenJournal}>
                   <span className="sidebar-icon">📘</span>
-                  <span>Bitácora</span>
+                  <span>Contabilidad</span>
                 </button>
               )}
 
