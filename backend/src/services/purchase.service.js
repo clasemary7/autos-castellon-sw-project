@@ -1,5 +1,5 @@
 const { dataSource } = require('../db/data-source');
-const { postJournal } = require('./accounting.service');
+const { postJournal, getSystemAccount } = require('./accounting.service');
 
 function badRequest(message) {
   const e = new Error(message || 'Datos invalidos');
@@ -120,10 +120,10 @@ async function addPurchasePayment(purchaseId, { Fecha, Monto, Method, Nota, Nume
   const receipt = NumeroRecibo ? String(NumeroRecibo).trim() : '';
   if (!receipt) throw badRequest('NumeroRecibo requerido');
   if (receipt.length > 120) throw badRequest('NumeroRecibo demasiado largo');
-  const apRow = (await dataSource.query('SELECT "AccountId" FROM ac."SystemAccount" WHERE "Key"=$1', ['AP']))[0];
-  if (!apRow) throw badRequest('Cuenta AP no configurada');
-  const methodKey = String(Method || '').toUpperCase() === 'BANK' ? 'BANK' : 'CASH';
-  const payRow = (await dataSource.query('SELECT "AccountId" FROM ac."SystemAccount" WHERE "Key"=$1', [methodKey]))[0];
+  const apAccountId = await getSystemAccount('AP');
+  const methodUpper = String(Method || '').toUpperCase();
+  const payKey = methodUpper.includes('BANK') || methodUpper.includes('TRANS') || methodUpper.includes('DEP') ? 'BANK' : 'CASH';
+  const payRow = (await dataSource.query('SELECT "AccountId" FROM ac."SystemAccount" WHERE "Key"=$1', [payKey]))[0];
   if (!payRow) throw badRequest('Cuenta de pago no configurada');
 
   await purchasePaymentRepo().save({
@@ -139,7 +139,7 @@ async function addPurchasePayment(purchaseId, { Fecha, Monto, Method, Nota, Nume
     Concepto: 'Pago de compra',
     RefType: 'PURCHASE_PAYMENT', RefId: purchaseId,
     lines: [
-      { AccountId: apRow.AccountId, Debit: amount, Credit: 0, Nota: Nota || null },
+      { AccountId: apAccountId, Debit: amount, Credit: 0, Nota: Nota || null },
       { AccountId: payRow.AccountId, Debit: 0, Credit: amount, Nota: Nota || null },
     ],
   });

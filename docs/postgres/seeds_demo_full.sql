@@ -1,20 +1,26 @@
--- Seeds demo completos: 20 vehículos + compras, ventas (contado/crédito), pagos y gastos
--- Ejecutar en la BD autoscastellon tras crear el esquema y catálogos
+-- Seeds demo completos: 20 vehiculos + compras, ventas (contado/credito), pagos y gastos
+-- Ejecutar en la BD autoscastellon tras crear el esquema y catalogos
 
 BEGIN;
 
--- 0) Asegurar catálogos mínimos (idempotente)
-INSERT INTO ac."VehicleStatus"("Name") VALUES ('DISPONIBLE'),('VENDIDO'),('RESERVADO')
-ON CONFLICT ("Name") DO NOTHING;
-INSERT INTO ac."SaleType"("Name") VALUES ('CONTADO'),('CRÉDITO')
-ON CONFLICT ("Name") DO NOTHING;
-INSERT INTO ac."PaymentMethod"("Name") VALUES ('EFECTIVO'),('TRANSFERENCIA')
-ON CONFLICT ("Name") DO NOTHING;
-INSERT INTO ac."ExpenseCategory"("Name") VALUES ('TRÁMITES'),('MANTENIMIENTO'),('REPARACIÓN'),('LAVADO'),('OTROS')
-ON CONFLICT ("Name") DO NOTHING;
+-- 0) Asegurar catalogos minimos (idempotente)
+INSERT INTO ac."VehicleStatus"("Name")
+SELECT v FROM (VALUES ('DISPONIBLE'),('VENDIDO'),('RESERVADO')) AS t(v)
+WHERE NOT EXISTS (SELECT 1 FROM ac."VehicleStatus" vs WHERE vs."Name" = t.v);
 
--- 1) Insertar 20 vehículos demo si faltan (usa VIN únicos)
--- Reutiliza el script dedicado si ya lo ejecutaste. Este bloque es seguro e idempotente.
+INSERT INTO ac."SaleType"("Name")
+SELECT v FROM (VALUES ('CONTADO'),('CRÉDITO')) AS t(v)
+WHERE NOT EXISTS (SELECT 1 FROM ac."SaleType" st WHERE st."Name" = t.v);
+
+INSERT INTO ac."PaymentMethod"("Name")
+SELECT v FROM (VALUES ('EFECTIVO'),('TRANSFERENCIA')) AS t(v)
+WHERE NOT EXISTS (SELECT 1 FROM ac."PaymentMethod" pm WHERE pm."Name" = t.v);
+
+INSERT INTO ac."ExpenseCategory"("Name")
+SELECT v FROM (VALUES ('TRAMITES'),('MANTENIMIENTO'),('REPARACION'),('LAVADO'),('OTROS')) AS t(v)
+WHERE NOT EXISTS (SELECT 1 FROM ac."ExpenseCategory" ec WHERE ec."Name" = t.v);
+
+-- 1) Insertar 20 vehiculos demo si faltan (usa VIN unicos)
 DO $$
 DECLARE s_id SMALLINT;
 BEGIN
@@ -38,149 +44,107 @@ BEGIN
       (gen_random_uuid(),'VIN-DEMO-0013','M-0013','Kia','Sportage',2019,'Negro',350000,ROUND(350000*0.15,2),ROUND(350000*1.25,2),s_id),
       (gen_random_uuid(),'VIN-DEMO-0014','M-0014','Mazda','CX-5',2018,'Blanco',390000,ROUND(390000*0.15,2),ROUND(390000*1.25,2),s_id),
       (gen_random_uuid(),'VIN-DEMO-0015','M-0015','Honda','CR-V',2017,'Gris',380000,ROUND(380000*0.15,2),ROUND(380000*1.25,2),s_id),
-      (gen_random_uuid(),'VIN-DEMO-0016','M-0016','Toyota','Hilux',2016,'Plata',450000,ROUND(450000*0.15,2),ROUND(450000*1.25,2),s_id),
-      (gen_random_uuid(),'VIN-DEMO-0017','M-0017','Ford','Ranger',2016,'Azul',430000,ROUND(430000*0.15,2),ROUND(430000*1.25,2),s_id),
-      (gen_random_uuid(),'VIN-DEMO-0018','M-0018','Chevrolet','Tracker',2020,'Rojo',360000,ROUND(360000*0.15,2),ROUND(360000*1.25,2),s_id),
-      (gen_random_uuid(),'VIN-DEMO-0019','M-0019','Hyundai','Accent',2015,'Blanco',155000,ROUND(155000*0.15,2),ROUND(155000*1.25,2),s_id),
-      (gen_random_uuid(),'VIN-DEMO-0020','M-0020','Volkswagen','Gol',2014,'Negro',125000,ROUND(125000*0.15,2),ROUND(125000*1.25,2),s_id);
+      (gen_random_uuid(),'VIN-DEMO-0016','M-0016','Toyota','Hilux',2016,'Blanco',420000,ROUND(420000*0.15,2),ROUND(420000*1.25,2),s_id),
+      (gen_random_uuid(),'VIN-DEMO-0017','M-0017','Ford','Ranger',2019,'Negro',410000,ROUND(410000*0.15,2),ROUND(410000*1.25,2),s_id),
+      (gen_random_uuid(),'VIN-DEMO-0018','M-0018','Chevrolet','Tracker',2017,'Rojo',300000,ROUND(300000*0.15,2),ROUND(300000*1.25,2),s_id),
+      (gen_random_uuid(),'VIN-DEMO-0019','M-0019','Hyundai','Accent',2018,'Plata',190000,ROUND(190000*0.15,2),ROUND(190000*1.25,2),s_id),
+      (gen_random_uuid(),'VIN-DEMO-0020','M-0020','Volkswagen','Gol',2016,'Azul',150000,ROUND(150000*0.15,2),ROUND(150000*1.25,2),s_id);
   END IF;
-END $$;
+END$$;
 
--- Asegurar que vehículos existentes VIN-DEMO tengan PrecioVenta/Impuestos calculados si faltan
-UPDATE ac."Vehicle"
-SET "Impuestos" = ROUND("Costo"*0.15,2)
-WHERE "VIN" LIKE 'VIN-DEMO-%' AND COALESCE("Impuestos",0)=0;
+-- 2) Clientes demo
+INSERT INTO ac."Client"("ClientId","Name","DocId","Phone","Email")
+SELECT * FROM (
+  VALUES
+    (gen_random_uuid(),'Juan Perez','001-010101-0001','5555-0001','juan@example.com'),
+    (gen_random_uuid(),'Maria Lopez','001-020202-0002','5555-0002','maria@example.com'),
+    (gen_random_uuid(),'Carlos Gomez','001-030303-0003','5555-0003','carlos@example.com'),
+    (gen_random_uuid(),'Ana Torres','001-040404-0004','5555-0004','ana@example.com'),
+    (gen_random_uuid(),'Luis Martinez','001-050505-0005','5555-0005','luis@example.com')
+) AS t("ClientId","Name","DocId","Phone","Email")
+WHERE NOT EXISTS (SELECT 1 FROM ac."Client" c WHERE c."DocId" = t."DocId");
 
-UPDATE ac."Vehicle"
-SET "PrecioVenta" = ROUND("Costo"*1.25,2)
-WHERE "VIN" LIKE 'VIN-DEMO-%' AND ("PrecioVenta" IS NULL OR "PrecioVenta"=0);
-
--- 2) Compras para todos los vehículos demo (1 por vehículo, si falta)
-WITH v AS (
-  SELECT "VehicleId","Costo", COALESCE("FechaIngreso", CURRENT_DATE) AS fi
-  FROM ac."Vehicle" WHERE "VIN" LIKE 'VIN-DEMO-%'
+-- 3) Ventas demo (contado y credito) idempotentes
+WITH cli AS (
+  SELECT row_number() OVER () - 1 AS idx, "ClientId"
+  FROM ac."Client" ORDER BY "Name"
+),
+choose AS (
+  SELECT v."VehicleId",
+         CASE WHEN (ROW_NUMBER() OVER (ORDER BY v."VIN")) % 3 = 0 THEN 2 ELSE 1 END AS TypeId,
+         (current_date - INTERVAL '1 day' * (ROW_NUMBER() OVER (ORDER BY v."VIN")*3)) AS Fecha,
+         (COALESCE(v."PrecioVenta", v."Costo"*1.25)) AS Precio,
+         (ROW_NUMBER() OVER (ORDER BY v."VIN")) % 5 AS client_idx
+  FROM ac."Vehicle" v
 )
-INSERT INTO ac."Purchase"("PurchaseId","VehicleId","Fecha","Proveedor","CostoTotal","Notas")
-SELECT gen_random_uuid(), v."VehicleId", (v.fi - INTERVAL '10 day')::date, 'Proveedor Demo', v."Costo", 'Compra seed'
-FROM v
-WHERE NOT EXISTS (SELECT 1 FROM ac."Purchase" p WHERE p."VehicleId"=v."VehicleId");
-
--- 3) Clientes demo (5)
-INSERT INTO ac."Client"("ClientId","Name","DocId","Phone","Email") VALUES
-  (gen_random_uuid(),'Juan Pérez','001-010101-0001','5555-0001','juan@example.com'),
-  (gen_random_uuid(),'María López','001-020202-0002','5555-0002','maria@example.com'),
-  (gen_random_uuid(),'Carlos Gómez','001-030303-0003','5555-0003','carlos@example.com'),
-  (gen_random_uuid(),'Ana Torres','001-040404-0004','5555-0004','ana@example.com'),
-  (gen_random_uuid(),'Luis Martínez','001-050505-0005','5555-0005','luis@example.com')
-ON CONFLICT DO NOTHING;
-
--- 4) Ventas: marcar 12 vehículos como vendidos (alternando contado/crédito)
-WITH st_cont AS (SELECT "TypeId" FROM ac."SaleType" WHERE "Name"='CONTADO'),
-     st_cred AS (SELECT "TypeId" FROM ac."SaleType" WHERE "Name"='CRÉDITO'),
-     v AS (
-       SELECT "VehicleId","Costo", row_number() OVER (ORDER BY "VIN") rn
-       FROM ac."Vehicle" WHERE "VIN" LIKE 'VIN-DEMO-%'
-     ),
-     choose AS (
-       SELECT v."VehicleId", v."Costo",
-              CASE WHEN v.rn % 2 = 0 THEN (SELECT "TypeId" FROM st_cont) ELSE (SELECT "TypeId" FROM st_cred) END AS TypeId,
-              (v."Costo" * 1.25)::NUMERIC(18,2) AS Precio,
-              (CURRENT_DATE - (20 - v.rn) * INTERVAL '1 day') AS Fecha,
-              ((v.rn - 1) % 5) AS client_idx
-       FROM v WHERE v.rn <= 12
-     ),
-     cli AS (
-       SELECT row_number() OVER () - 1 AS idx, "ClientId"
-       FROM ac."Client" ORDER BY "Name"
-     )
 INSERT INTO ac."Sale"("SaleId","VehicleId","Fecha","Precio","TypeId","ClientId","VendedorId","Observaciones")
 SELECT gen_random_uuid(), c."VehicleId", c.Fecha, c.Precio, c.TypeId, cli."ClientId", NULL, 'Venta demo'
 FROM choose c
 JOIN cli ON cli.idx = c.client_idx
 WHERE NOT EXISTS (SELECT 1 FROM ac."Sale" s WHERE s."VehicleId"=c."VehicleId");
 
--- Marcar vehículos vendidos
-UPDATE ac."Vehicle" v SET "StatusId" = vs."StatusId"
-FROM ac."VehicleStatus" vs
-WHERE vs."Name"='VENDIDO'
-  AND EXISTS (SELECT 1 FROM ac."Sale" s WHERE s."VehicleId"=v."VehicleId")
-  AND v."StatusId" <> vs."StatusId";
+-- 4) Marcar vehiculos vendidos
+UPDATE ac."Vehicle" v
+SET "StatusId" = vs."StatusId"
+FROM ac."Sale" s
+JOIN ac."VehicleStatus" vs ON vs."Name"='VENDIDO'
+WHERE v."VehicleId" = s."VehicleId";
 
--- 5) Pagos: para ventas a crédito, 2 pagos parciales (30% y 40% del precio)
-WITH st AS (SELECT "TypeId" FROM ac."SaleType" WHERE "Name"='CRÉDITO'),
-     pm_bank AS (SELECT "MethodId" FROM ac."PaymentMethod" WHERE "Name"='TRANSFERENCIA'),
-     pm_cash AS (SELECT "MethodId" FROM ac."PaymentMethod" WHERE "Name"='EFECTIVO')
+-- 5) Pagos de ventas (contado/credito)
 INSERT INTO ac."Payment"("PaymentId","SaleId","Fecha","Monto","MethodId","Nota")
-SELECT gen_random_uuid(), s."SaleId", (s."Fecha" + INTERVAL '3 day'), ROUND(s."Precio"*0.30,2), (SELECT "MethodId" FROM pm_cash), 'Abono 30%'
-FROM ac."Sale" s WHERE s."TypeId"=(SELECT "TypeId" FROM st)
-  AND NOT EXISTS (SELECT 1 FROM ac."Payment" p WHERE p."SaleId"=s."SaleId");
+SELECT gen_random_uuid(), s."SaleId", s."Fecha", s."Precio", pm."MethodId", 'Pago demo'
+FROM ac."Sale" s
+JOIN ac."PaymentMethod" pm ON pm."Name"='EFECTIVO'
+WHERE NOT EXISTS (SELECT 1 FROM ac."Payment" p WHERE p."SaleId"=s."SaleId");
 
-WITH st AS (SELECT "TypeId" FROM ac."SaleType" WHERE "Name"='CRÉDITO'),
-     pm_bank AS (SELECT "MethodId" FROM ac."PaymentMethod" WHERE "Name"='TRANSFERENCIA')
-INSERT INTO ac."Payment"("PaymentId","SaleId","Fecha","Monto","MethodId","Nota")
-SELECT gen_random_uuid(), s."SaleId", (s."Fecha" + INTERVAL '15 day'), ROUND(s."Precio"*0.40,2), (SELECT "MethodId" FROM pm_bank), 'Abono 40%'
-FROM ac."Sale" s WHERE s."TypeId"=(SELECT "TypeId" FROM st)
-  AND NOT EXISTS (SELECT 1 FROM ac."Payment" p WHERE p."SaleId"=s."SaleId" AND p."Monto" >= ROUND(s."Precio"*0.40,2));
+-- 6) Compras demo (1 compra por vehiculo que no tenga compra)
+INSERT INTO ac."Purchase"("PurchaseId","VehicleId","Fecha","Proveedor","CostoTotal","Notas","NumeroRecibo")
+SELECT gen_random_uuid(), v."VehicleId", (current_date - INTERVAL '2 day' * (ROW_NUMBER() OVER (ORDER BY v."VIN")*2)),
+       'Proveedor demo', v."Costo", 'Compra demo', 'REC-'||substr(v."VIN",1,8)
+FROM ac."Vehicle" v
+WHERE NOT EXISTS (SELECT 1 FROM ac."Purchase" p WHERE p."VehicleId"=v."VehicleId");
 
--- 6) Gastos por vehículo (1–2 por vehículo)
-WITH c_tram AS (SELECT "CategoryId" FROM ac."ExpenseCategory" WHERE "Name"='TRÁMITES'),
-     c_mant AS (SELECT "CategoryId" FROM ac."ExpenseCategory" WHERE "Name"='MANTENIMIENTO')
+-- 7) Pagos de compras demo (1 pago por compra)
+INSERT INTO ac."PurchasePayment"("PaymentId","PurchaseId","Fecha","Monto","Method","Nota","NumeroRecibo")
+SELECT gen_random_uuid(), pc."PurchaseId", pc."Fecha", pc."CostoTotal", 'EFECTIVO', 'Pago compra demo', pc."NumeroRecibo"
+FROM ac."Purchase" pc
+WHERE NOT EXISTS (SELECT 1 FROM ac."PurchasePayment" pp WHERE pp."PurchaseId"=pc."PurchaseId");
+
+-- 8) Gastos demo (relacionados a inventario cuando aplica)
 INSERT INTO ac."Expense"("ExpenseId","VehicleId","Fecha","Monto","CategoryId","Nota")
-SELECT gen_random_uuid(), v."VehicleId", CURRENT_DATE - INTERVAL '5 day', 800, (SELECT "CategoryId" FROM c_tram), 'Placas / gestoría'
-FROM ac."Vehicle" v WHERE v."VIN" LIKE 'VIN-DEMO-%'
-  AND NOT EXISTS (SELECT 1 FROM ac."Expense" e WHERE e."VehicleId"=v."VehicleId" AND e."Monto"=800);
+SELECT gen_random_uuid(), v."VehicleId", current_date - INTERVAL '1 day' * (ROW_NUMBER() OVER (ORDER BY v."VIN")),
+       1500, cat."CategoryId", 'Gasto mantenimiento demo'
+FROM ac."Vehicle" v
+JOIN ac."ExpenseCategory" cat ON cat."Name"='MANTENIMIENTO'
+WHERE NOT EXISTS (SELECT 1 FROM ac."Expense" e WHERE e."VehicleId"=v."VehicleId");
 
-WITH c_mant AS (SELECT "CategoryId" FROM ac."ExpenseCategory" WHERE "Name"='MANTENIMIENTO')
-INSERT INTO ac."Expense"("ExpenseId","VehicleId","Fecha","Monto","CategoryId","Nota")
-SELECT gen_random_uuid(), v."VehicleId", CURRENT_DATE - INTERVAL '2 day', 1500, (SELECT "CategoryId" FROM c_mant), 'Cambio de aceite'
-FROM ac."Vehicle" v WHERE v."VIN" LIKE 'VIN-DEMO-%'
-  AND NOT EXISTS (SELECT 1 FROM ac."Expense" e WHERE e."VehicleId"=v."VehicleId" AND e."Monto"=1500);
-
--- Asientos contables demo para mostrar pasivos (compra a crédito y pago posterior)
-WITH cfg AS (
-  SELECT
-    (SELECT "AccountId" FROM ac."Account" WHERE "Code"='1400') AS inv,
-    (SELECT "AccountId" FROM ac."Account" WHERE "Code"='2000') AS ap
-),
-need_credit AS (
-  SELECT * FROM cfg
-  WHERE inv IS NOT NULL AND ap IS NOT NULL
-    AND NOT EXISTS (SELECT 1 FROM ac."JournalEntry" WHERE "Concepto"='Seed compra credito demo')
-),
-j_credit AS (
-  INSERT INTO ac."JournalEntry"("Fecha","Concepto","RefType")
-  SELECT now(), 'Seed compra credito demo', 'PURCHASE'
-  FROM need_credit
-  RETURNING "JournalId"
-)
-INSERT INTO ac."JournalLine"("JournalId","AccountId","Debit","Credit","Nota")
-SELECT j_credit."JournalId", need_credit.inv, 95000.00, 0, 'Inventario'
-FROM j_credit CROSS JOIN need_credit
-UNION ALL
-SELECT j_credit."JournalId", need_credit.ap, 0, 95000.00, 'CxP Proveedores'
-FROM j_credit CROSS JOIN need_credit;
-
-WITH cfg AS (
-  SELECT
-    (SELECT "AccountId" FROM ac."Account" WHERE "Code"='2000') AS ap,
-    (SELECT "AccountId" FROM ac."Account" WHERE "Code"='1200') AS bank
-),
-need_pay AS (
-  SELECT * FROM cfg
-  WHERE ap IS NOT NULL AND bank IS NOT NULL
-    AND NOT EXISTS (SELECT 1 FROM ac."JournalEntry" WHERE "Concepto"='Seed pago proveedores demo')
-),
-j_pay AS (
-  INSERT INTO ac."JournalEntry"("Fecha","Concepto","RefType")
-  SELECT now(), 'Seed pago proveedores demo', 'PURCHASE_PAYMENT'
-  FROM need_pay
-  RETURNING "JournalId"
-)
-INSERT INTO ac."JournalLine"("JournalId","AccountId","Debit","Credit","Nota")
-SELECT j_pay."JournalId", need_pay.ap, 35000.00, 0, 'Pago parcial CxP'
-FROM j_pay CROSS JOIN need_pay
-UNION ALL
-SELECT j_pay."JournalId", need_pay.bank, 0, 35000.00, 'Salida banco'
-FROM j_pay CROSS JOIN need_pay;
+-- Historial extendido: ventas y pagos 12 meses atras
+DO $$
+DECLARE
+  v_rec RECORD;
+  pm_id SMALLINT;
+  st_id SMALLINT;
+  idx INT := 0;
+  s_id UUID;
+BEGIN
+  SELECT "MethodId" INTO pm_id FROM ac."PaymentMethod" ORDER BY "MethodId" LIMIT 1;
+  SELECT "TypeId" INTO st_id FROM ac."SaleType" WHERE "Name"='CONTADO' ORDER BY "TypeId" LIMIT 1;
+  FOR v_rec IN SELECT "VehicleId", COALESCE("PrecioVenta",200000) AS precio FROM ac."Vehicle" ORDER BY "VIN" LIMIT 12 LOOP
+    idx := idx + 1;
+    IF NOT EXISTS (SELECT 1 FROM ac."Sale" s WHERE s."VehicleId" = v_rec."VehicleId") THEN
+      s_id := gen_random_uuid();
+      INSERT INTO ac."Sale"("SaleId","VehicleId","Fecha","Precio","TypeId","Observaciones")
+      VALUES (s_id, v_rec."VehicleId",
+              (date_trunc('month', now()) - INTERVAL '1 month' * idx),
+              v_rec.precio, st_id, 'Seed historico mes '||idx);
+      IF pm_id IS NOT NULL THEN
+        INSERT INTO ac."Payment"("PaymentId","SaleId","Fecha","Monto","MethodId","Nota")
+        VALUES (gen_random_uuid(), s_id,
+                (date_trunc('month', now()) - INTERVAL '1 month' * idx),
+                v_rec.precio, pm_id, 'Pago seed mes '||idx);
+      END IF;
+    END IF;
+  END LOOP;
+END$$;
 
 COMMIT;

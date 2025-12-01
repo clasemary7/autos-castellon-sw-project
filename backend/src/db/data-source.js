@@ -23,5 +23,6 @@ const dataSource = new DataSource({
   migrationsTableName: 'typeorm_migrations',
   migrationsTransactionMode: 'none',
 });
+console.log('PG_USER:', process.env.PG_USER, 'PG_DATABASE:', process.env.PG_DATABASE);
 
 module.exports = { dataSource };

@@ -36,6 +36,14 @@ const PurchasePage = ({ onBack, onLogout }) => {
   const [query, setQuery] = useState('');
   const paySectionRef = useRef(null);
 
+  const payablePurchases = useMemo(() => {
+    return purchases.filter((pu) => {
+      const saldo = pu.Saldo ?? pu.balance ?? pu.Balance ?? (pu.CostoTotal != null && pu.TotalPagado != null ? pu.CostoTotal - pu.TotalPagado : undefined);
+      if (saldo === undefined || saldo === null) return true;
+      return Number(saldo) > 0;
+    });
+  }, [purchases]);
+
   useEffect(() => { (async ()=>{
     setLoading(true); setError('');
     try{ await loadPurchases(); }
@@ -224,9 +232,10 @@ const PurchasePage = ({ onBack, onLogout }) => {
             <h3>Pago de compra</h3>
             <div>
               <label>Compra</label>
+              {/* Dropdown solo con compras pendientes de pago */}
               <select className="input" value={pay.PurchaseId} onChange={e=>setPay(p=>({...p, PurchaseId:e.target.value}))}>
                 <option value="">Seleccione</option>
-                {purchases.map(pu => (
+                {payablePurchases.map(pu => (
                   <option key={pu.PurchaseId} value={pu.PurchaseId}>
                     {`${pu.Marca||''} ${pu.Modelo||''}`.trim()} {pu.Placa ? `- ${pu.Placa}` : ''} {pu.NumeroChasis ? `| Chasis: ${pu.NumeroChasis}` : ''} {pu.NumeroMotor ? `| Motor: ${pu.NumeroMotor}` : ''} - {pu.Fecha} - C$ {pu.CostoTotal}
                   </option>

@@ -40,22 +40,31 @@ function pctChange(current, previous) {
 router.get('/kpis', async (req, res) => {
   try {
     const { from, to } = req.query;
-    // KPIs desde el mayor (GL)
-    const vals = []; let where = '1=1';
-    if (from) { vals.push(from); where += ` AND j."Fecha" >= $${vals.length}`; }
-    if (to) { vals.push(to); where += ` AND j."Fecha" <= $${vals.length}`; }
-    const isSql = `
-      SELECT a."Type" AS type, SUM(COALESCE(l."Debit",0)) AS d, SUM(COALESCE(l."Credit",0)) AS c
-      FROM ac."JournalLine" l
-      JOIN ac."JournalEntry" j ON j."JournalId"=l."JournalId"
-      JOIN ac."Account" a ON a."AccountId"=l."AccountId"
-      WHERE ${where}
-      GROUP BY a."Type"`;
-    const rows = await dataSource.query(isSql, vals);
-    const m = Object.fromEntries(rows.map(r => [r.type, { d: Number(r.d||0), c: Number(r.c||0) }]));
-    const revenue = (m.REVENUE ? m.REVENUE.c - m.REVENUE.d : 0);
-    const cogs = (m.COGS ? m.COGS.d - m.COGS.c : 0);
-    const expenses = (m.EXPENSE ? m.EXPENSE.d - m.EXPENSE.c : 0);
+    // Ingresos desde pagos, no requiere asientos manuales
+    const payVals = []; let wherePay = '1=1';
+    if (from) { payVals.push(from); wherePay += ` AND p."Fecha" >= $${payVals.length}`; }
+    if (to) { payVals.push(to); wherePay += ` AND p."Fecha" <= $${payVals.length}`; }
+    const payRow = await dataSource.query(`SELECT COALESCE(SUM(p."Monto"),0) AS total FROM ac."Payment" p WHERE ${wherePay}`, payVals);
+    const revenue = Number(payRow[0]?.total || 0);
+
+    // Costos de venta y gastos operativos directos
+    const saleVals = []; let whereSale = '1=1';
+    if (from) { saleVals.push(from); whereSale += ` AND s."Fecha" >= $${saleVals.length}`; }
+    if (to) { saleVals.push(to); whereSale += ` AND s."Fecha" <= $${saleVals.length}`; }
+    const cogsRow = await dataSource.query(`
+      SELECT COALESCE(SUM(v."Costo"),0) AS cogs
+      FROM ac."Sale" s
+      JOIN ac."Vehicle" v ON v."VehicleId" = s."VehicleId"
+      WHERE ${whereSale}
+    `, saleVals);
+    const cogs = Number(cogsRow[0]?.cogs || 0);
+
+    const expVals = []; let whereExp = '1=1';
+    if (from) { expVals.push(from); whereExp += ` AND e."Fecha" >= $${expVals.length}`; }
+    if (to) { expVals.push(to); whereExp += ` AND e."Fecha" <= $${expVals.length}`; }
+    const expRow = await dataSource.query(`SELECT COALESCE(SUM(e."Monto"),0) AS exp FROM ac."Expense" e WHERE ${whereExp}`, expVals);
+    const expenses = Number(expRow[0]?.exp || 0);
+
     const grossProfit = revenue - cogs; const netIncome = grossProfit - expenses;
 
     // Flujo de caja = variación de (CASH+BANK) en el periodo
@@ -65,7 +74,9 @@ router.get('/kpis', async (req, res) => {
     let cashFlow = 0;
     if (cashAcc || bankAcc) {
       const ids = [cashAcc, bankAcc].filter(Boolean).map(r=>Number(r.AccountId));
-      const params = [...vals];
+      const params = []; let where = '1=1';
+      if (from) { params.push(from); where += ` AND j."Fecha" >= $${params.length}`; }
+      if (to) { params.push(to); where += ` AND j."Fecha" <= $${params.length}`; }
       const ph = ids.map((_,idx)=>`$${params.length + idx + 1}`).join(',');
       const sql = `SELECT COALESCE(SUM(COALESCE(l."Debit",0)),0) AS d, COALESCE(SUM(COALESCE(l."Credit",0)),0) AS c
                    FROM ac."JournalLine" l JOIN ac."JournalEntry" j ON j."JournalId"=l."JournalId"
@@ -75,17 +86,17 @@ router.get('/kpis', async (req, res) => {
     }
 
     // Vehicles sold and avg days in inventory
-    const valsSale = []; let whereSale = '1=1';
-    if (from) { valsSale.push(from); whereSale += ` AND s."Fecha" >= $${valsSale.length}`; }
-    if (to) { valsSale.push(to); whereSale += ` AND s."Fecha" <= $${valsSale.length}`; }
-    const soldRows = await dataSource.query(`SELECT COUNT(*)::int AS cnt FROM ac."Sale" s WHERE ${whereSale}`, valsSale);
+    const soldVals = []; let whereSold = '1=1';
+    if (from) { soldVals.push(from); whereSold += ` AND s."Fecha" >= $${soldVals.length}`; }
+    if (to) { soldVals.push(to); whereSold += ` AND s."Fecha" <= $${soldVals.length}`; }
+    const soldRows = await dataSource.query(`SELECT COUNT(*)::int AS cnt FROM ac."Sale" s WHERE ${whereSold}`, soldVals);
     const vehiclesSold = Number(soldRows[0]?.cnt || 0);
     const daysRows = await dataSource.query(`
       SELECT AVG(GREATEST((s."Fecha"::date - v."FechaIngreso"::date), 0)) AS avgdays
       FROM ac."Sale" s
       JOIN ac."Vehicle" v ON v."VehicleId" = s."VehicleId"
-      WHERE ${whereSale}
-    `, valsSale);
+      WHERE ${whereSold}
+    `, soldVals);
     const avgDaysInInventory = Number(daysRows[0]?.avgdays || 0);
     const rotationPerYear = avgDaysInInventory > 0 ? 365 / avgDaysInInventory : null;
 
@@ -122,7 +133,10 @@ router.get('/insights', async (req, res) => {
     if (from) { whereSale += ` AND s."Fecha" >= $${i++}`; vals.push(from); }
     if (to) { whereSale += ` AND s."Fecha" <= $${i++}`; vals.push(to); }
 
-    const revRows = await dataSource.query(`SELECT COALESCE(SUM(s."Precio"),0) AS rev FROM ac."Sale" s WHERE ${whereSale}`, vals);
+    const payFilter = []; let wp = '1=1';
+    if (from) { wp += ` AND p."Fecha" >= $${payFilter.length + 1}`; payFilter.push(from); }
+    if (to) { wp += ` AND p."Fecha" <= $${payFilter.length + 1}`; payFilter.push(to); }
+    const revRows = await dataSource.query(`SELECT COALESCE(SUM(p."Monto"),0) AS rev FROM ac."Payment" p WHERE ${wp}`, payFilter);
     const revenue = Number(revRows[0]?.rev || 0);
     const cogsRows = await dataSource.query(`
       SELECT COALESCE(SUM(v."Costo"),0) AS cogs
@@ -156,7 +170,7 @@ router.get('/insights', async (req, res) => {
     let expensesPrev = null;
     if (p.prevFrom && p.prevTo) {
       const pv = [p.prevFrom, p.prevTo];
-      revenuePrev = Number((await dataSource.query('SELECT COALESCE(SUM(s."Precio"),0) AS rev FROM ac."Sale" s WHERE s."Fecha" >= $1 AND s."Fecha" <= $2', pv))[0]?.rev || 0);
+      revenuePrev = Number((await dataSource.query('SELECT COALESCE(SUM(p."Monto"),0) AS rev FROM ac."Payment" p WHERE p."Fecha" >= $1 AND p."Fecha" <= $2', pv))[0]?.rev || 0);
       cogsPrev = Number((await dataSource.query(`
         SELECT COALESCE(SUM(v."Costo"),0) AS cogs
         FROM ac."Sale" s
@@ -239,7 +253,10 @@ router.get('/kpis/xlsx', async (req, res) => {
     const vals = []; let i = 1; let whereSale = '1=1';
     if (from) { whereSale += ` AND s."Fecha" >= $${i++}`; vals.push(from); }
     if (to) { whereSale += ` AND s."Fecha" <= $${i++}`; vals.push(to); }
-    const rev = await dataSource.query(`SELECT COALESCE(SUM(s."Precio"),0) AS rev FROM ac."Sale" s WHERE ${whereSale}`, vals);
+    const payFilters = []; let wherePayX = '1=1';
+    if (from) { wherePayX += ` AND p."Fecha" >= $${payFilters.length + 1}`; payFilters.push(from); }
+    if (to) { wherePayX += ` AND p."Fecha" <= $${payFilters.length + 1}`; payFilters.push(to); }
+    const rev = await dataSource.query(`SELECT COALESCE(SUM(p."Monto"),0) AS rev FROM ac."Payment" p WHERE ${wherePayX}`, payFilters);
     const revenue = Number(rev[0]?.rev || 0);
     const cogs = Number((await dataSource.query(`SELECT COALESCE(SUM(v."Costo"),0) AS cogs FROM ac."Sale" s JOIN ac."Vehicle" v ON v."VehicleId"=s."VehicleId" WHERE ${whereSale}`, vals))[0]?.cogs || 0);
     const expVals = []; let j = 1; let whereExp = '1=1';
@@ -302,6 +319,20 @@ router.get('/trends', async (req, res) => {
       ORDER BY 1
     `, params);
 
+    const payRows = await dataSource.query(`
+      SELECT date_trunc('month', p."Fecha")::date AS month,
+             COALESCE(SUM(p."Monto"),0) AS revenue
+      FROM ac."Payment" p
+      WHERE p."Fecha" >= $1 AND p."Fecha" <= $2
+      GROUP BY 1
+    `, params);
+
+    const payMap = new Map();
+    payRows.forEach((row) => {
+      const key = new Date(row.month).toISOString().slice(0, 7);
+      payMap.set(key, Number(row.revenue || 0));
+    });
+
     const saleRows = await dataSource.query(`
       SELECT date_trunc('month', s."Fecha")::date AS month,
              COUNT(*)::int AS sales
@@ -319,7 +350,7 @@ router.get('/trends', async (req, res) => {
     const rows = trendRows.map((row) => {
       const d = new Date(row.month);
       const key = d.toISOString().slice(0, 7);
-      const revenue = Number(row.revenue || 0);
+      const revenue = payMap.has(key) ? payMap.get(key) : Number(row.revenue || 0);
       const cogs = Number(row.cogs || 0);
       const expenses = Number(row.expenses || 0);
       const netIncome = revenue - cogs - expenses;

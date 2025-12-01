@@ -31,6 +31,70 @@ const DashboardPage = ({ onBack, onLogout }) => {
   const [segments, setSegments] = useState(null);
   const [inventoryStatus, setInventoryStatus] = useState([]);
   const [error, setError] = useState('');
+  const [iaPred, setIaPred] = useState([]);
+  const [iaRec, setIaRec] = useState('');
+  const [iaLoading, setIaLoading] = useState(false);
+  const [iaModalOpen, setIaModalOpen] = useState(false);
+  const [iaRaw, setIaRaw] = useState(null);
+  const [iaMetrics, setIaMetrics] = useState(null);
+
+  const iaDrivers = useMemo(() => {
+    if (!kpis) return [];
+    const revenue = Number(kpis.revenue || 0);
+    const gross = Number(kpis.grossProfit || 0);
+    const expenses = Number(kpis.expenses || 0);
+    const cash = Number(kpis.cashFlow || 0);
+    const daysInv = Number(kpis.avgDaysInInventory || 0);
+    const grossPct = revenue > 0 ? (gross / revenue) * 100 : 0;
+    const expPct = revenue > 0 ? (expenses / revenue) * 100 : 0;
+    return [
+      `Flujo de caja: C$ ${cash.toLocaleString()}`,
+      `Margen bruto: ${grossPct.toFixed(1)}%`,
+      `Gastos/Ingresos: ${expPct.toFixed(1)}%`,
+      `Dias en inventario: ${daysInv ? daysInv.toFixed(0) : '-'}`,
+    ];
+  }, [kpis]);
+
+  const renderIaMetrics = () => {
+    if (!iaMetrics) return null;
+    const rows = [];
+    ['contado', 'credito'].forEach(tipo => {
+      const ing = iaMetrics?.[tipo]?.ingresos;
+      const ven = iaMetrics?.[tipo]?.ventas;
+      if (ing || ven) {
+        rows.push(
+          <tr key={`${tipo}-ing`}>
+            <td style={{ padding:'4px' }}>{`Ingresos ${tipo}`}</td>
+            <td style={{ padding:'4px', textAlign:'right' }}>{ing ? ing.MAE?.toFixed(1) : '-'}</td>
+            <td style={{ padding:'4px', textAlign:'right' }}>{ing && Number.isFinite(ing.R2) ? ing.R2.toFixed(2) : 'NaN'}</td>
+          </tr>
+        );
+        rows.push(
+          <tr key={`${tipo}-ven`}>
+            <td style={{ padding:'4px' }}>{`Ventas ${tipo}`}</td>
+            <td style={{ padding:'4px', textAlign:'right' }}>{ven ? ven.MAE?.toFixed(1) : '-'}</td>
+            <td style={{ padding:'4px', textAlign:'right' }}>{ven && Number.isFinite(ven.R2) ? ven.R2.toFixed(2) : 'NaN'}</td>
+          </tr>
+        );
+      }
+    });
+    if (!rows.length) return null;
+    return (
+      <div style={{ marginTop:12 }}>
+        <strong>Desempeño del modelo (MAE / R2)</strong>
+        <table style={{ width:'100%', marginTop:6, borderCollapse:'collapse' }}>
+          <thead>
+            <tr>
+              <th style={{ textAlign:'left', padding:'4px' }}>Serie</th>
+              <th style={{ textAlign:'right', padding:'4px' }}>MAE</th>
+              <th style={{ textAlign:'right', padding:'4px' }}>R2</th>
+            </tr>
+          </thead>
+          <tbody>{rows}</tbody>
+        </table>
+      </div>
+    );
+  };
 
   const trendFormatter = useMemo(() => new Intl.DateTimeFormat('es', { month: 'short', year: 'numeric' }), []);
   const currencyFormatter = (value) => `C$ ${Number(value || 0).toLocaleString()}`;
@@ -133,6 +197,43 @@ const DashboardPage = ({ onBack, onLogout }) => {
 
   useEffect(() => { load(); }, []);
 
+  useEffect(() => {
+    // Log para verificar que el estado se actualiza
+    console.log('Estado iaPred actualizado:', iaPred);
+  }, [iaPred]);
+
+  async function runIA() {
+    if (!kpis) { setError('Primero carga los KPIs para enviar a IA'); return; }
+    setIaLoading(true); setError('');
+    try {
+      const iaBase = process.env.REACT_APP_IA_BASE || 'http://127.0.0.1:5000';
+      const predRes = await axios.post(`${iaBase}/regression/train_and_predict`, { n_months: 6 });
+      let predictions = Array.isArray(predRes.data?.predictions) ? predRes.data.predictions : [];
+      if (!predictions.length && typeof predRes.data === 'string') {
+        try {
+          const cleaned = predRes.data.replace(/\bNaN\b/g, 'null');
+          const parsed = JSON.parse(cleaned);
+          if (Array.isArray(parsed?.predictions)) {
+            predictions = parsed.predictions;
+          }
+        } catch (err) {
+          console.warn('No se pudo parsear respuesta IA como JSON', err);
+        }
+      }
+      setIaPred(predictions.slice());
+      setIaRaw(predRes.data);
+      setIaMetrics(predRes.data?.training_results || null);
+      const recRes = await axios.post(`${iaBase}/recommendations`, { metrics: kpis });
+      setIaRec(recRes.data?.recommendation || '');
+      setIaModalOpen(true);
+    } catch (e) {
+      console.error('Error IA', e);
+      setError('No se pudo obtener predicciones/recomendacion IA (verifique servicio IA)');
+    } finally {
+      setIaLoading(false);
+    }
+  }
+
   return (
     <div className="page-wrapper">
       <div className="page-header">
@@ -145,6 +246,9 @@ const DashboardPage = ({ onBack, onLogout }) => {
         <input type="date" className="input" value={from} onChange={e=>setFrom(e.target.value)} />
         <input type="date" className="input" value={to} onChange={e=>setTo(e.target.value)} />
         <button className="btn" onClick={load}>Actualizar</button>
+        <button className="btn" onClick={runIA} disabled={iaLoading}>
+          {iaLoading ? 'Calculando IA...' : 'Calcular IA'}
+        </button>
       </div>
 
       {error && <div style={{ color:'red' }}>{error}</div>}
@@ -268,6 +372,71 @@ const DashboardPage = ({ onBack, onLogout }) => {
                 ))}
               </BarChart>
             </ResponsiveContainer>
+          </div>
+        </div>
+      )}
+
+      {iaModalOpen && (
+        <div style={{ position:'fixed', top:0, left:0, right:0, bottom:0, background:'rgba(0,0,0,0.4)', display:'flex', justifyContent:'center', alignItems:'center', zIndex:1000 }}>
+          <div style={{ background:'#fff', padding:16, borderRadius:8, maxWidth:'700px', width:'90%', maxHeight:'80%', overflowY:'auto', textAlign:'left' }}>
+            <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:8 }}>
+              <strong>Resultados IA</strong>
+              <button className="btn" onClick={()=>setIaModalOpen(false)}>Cerrar</button>
+            </div>
+            <div style={{ marginBottom:12 }}>
+              <strong>Proyecciones</strong>
+              {iaPred && iaPred.length > 0 ? (
+                <table style={{ width:'100%', marginTop:8, borderCollapse:'collapse' }}>
+                  <thead>
+                    <tr>
+                      <th style={{ textAlign:'left', padding:'4px' }}>Mes</th>
+                      <th style={{ textAlign:'right', padding:'4px' }}>Ingresos</th>
+                      <th style={{ textAlign:'right', padding:'4px' }}>Ventas</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {iaPred.map((p)=>(
+                      <tr key={p.month}>
+                        <td style={{ padding:'4px' }}>{p.month}</td>
+                        <td style={{ padding:'4px', textAlign:'right' }}>{currencyFormatter(p.pred_ingresos)}</td>
+                        <td style={{ padding:'4px', textAlign:'right' }}>{Number(p.pred_ventas||0).toLocaleString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <div style={{ marginTop:8 }}>
+                  Sin predicciones IA.
+                  {iaRaw ? (
+                    <pre style={{ whiteSpace:'pre-wrap', background:'#f5f5f5', padding:8, marginTop:8, maxHeight:200, overflow:'auto' }}>
+                      {typeof iaRaw === 'string' ? iaRaw : JSON.stringify(iaRaw, null, 2)}
+                    </pre>
+                  ) : null}
+                </div>
+              )}
+              <div style={{ marginTop:10, fontSize:13, color:'#444' }}>
+                <strong>Como se proyecta:</strong>
+                <ul style={{ margin:'6px 0 0 16px', padding:0, listStyle:'disc' }}>
+                  <li>Se entrena por tipo de venta (contado y credito) usando meses historicos de ventas.</li>
+                  <li>Se consideran estacionalidad (mes del año), tendencia (promedios moviles 3/6 meses), precio promedio y volumen de ventas.</li>
+                  <li>Si los datos estan casi planos, solo se muestra el primer mes para evitar cifras repetidas.</li>
+                  <li>Se muestran maximo 6 meses; solo se listan meses donde cambian ingresos o ventas.</li>
+                </ul>
+              </div>
+            </div>
+            <div>
+              <strong>Recomendacion</strong>
+              <div style={{ marginTop:8 }}>{iaRec || 'Sin recomendacion IA.'}</div>
+              {iaDrivers.length > 0 && (
+                <div style={{ marginTop:8 }}>
+                  <em>Factores evaluados:</em>
+                  <ul style={{ paddingLeft:16, marginTop:4 }}>
+                    {iaDrivers.map((d,i)=>(<li key={i}>{d}</li>))}
+                  </ul>
+                </div>
+              )}
+            </div>
+            {renderIaMetrics()}
           </div>
         </div>
       )}

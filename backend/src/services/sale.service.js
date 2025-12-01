@@ -6,6 +6,7 @@ function badRequest(message) {
   return e;
 }
 
+// Valida formato UUID para ids
 function isUuid(v) {
   return typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
 }
@@ -13,12 +14,14 @@ function isUuid(v) {
 function saleRepo() { return dataSource.getRepository('Sale'); }
 function paymentRepo() { return dataSource.getRepository('Payment'); }
 
+// Genera un numero de recibo legible (prefijo-fecha-aleatorio)
 function generateReceiptNumber(prefix = 'RC') {
   const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
   return `${prefix}-${date}-${rand}`;
 }
 
+// Obtiene metodo de pago por defecto (efectivo) o cualquiera disponible
 async function getDefaultCashMethodId() {
   const row = (await dataSource.query('SELECT "MethodId" FROM ac."PaymentMethod" WHERE UPPER("Name") LIKE $1 LIMIT 1', ['EFECTIVO%']))[0];
   if (row) return Number(row.MethodId);
@@ -26,6 +29,7 @@ async function getDefaultCashMethodId() {
   return any ? Number(any.MethodId) : null;
 }
 
+// Crear venta + marcar vehiculo como vendido + asiento contable + pago contado automatico
 async function createSale({ VehicleId, Fecha, Precio, TypeId, ClientId, VendedorId, Observaciones }) {
   if (!isUuid(VehicleId)) throw badRequest('VehicleId invalido');
   const precio = Number(Precio);
@@ -84,10 +88,12 @@ async function createSale({ VehicleId, Fecha, Precio, TypeId, ClientId, Vendedor
   return saved;
 }
 
+// Obtener venta puntual
 async function getSale(id) {
   return saleRepo().findOne({ where: { SaleId: id } });
 }
 
+// Listar ventas con cliente opcionalmente filtrado por vehiculo
 async function listSales({ vehicleId } = {}) {
   const params = [];
   let where = '';
@@ -105,6 +111,7 @@ async function listSales({ vehicleId } = {}) {
   );
 }
 
+// Calcular balance de una venta (precio, pagos, saldo)
 async function getSaleBalance(saleId) {
   if (!isUuid(saleId)) throw badRequest('Id invalido');
   const sale = await getSale(saleId);
@@ -115,6 +122,7 @@ async function getSaleBalance(saleId) {
   return { saleId, precio: Number(sale.Precio), totalPagos, saldo };
 }
 
+// Agregar pago a venta + asiento contable
 async function addPayment(saleId, { Fecha, Monto, MethodId, Nota, NumeroRecibo }) {
   if (!isUuid(saleId)) throw badRequest('Id invalido');
   const sale = await getSale(saleId);
@@ -138,11 +146,14 @@ async function addPayment(saleId, { Fecha, Monto, MethodId, Nota, NumeroRecibo }
   const saved = await paymentRepo().save(entity);
   try {
     const pm = (await dataSource.query('SELECT "AccountId" FROM ac."PaymentMethod" WHERE "MethodId"=$1', [methodId]))[0];
-    const methodAccountId = pm?.AccountId;
-    if (methodAccountId) {
-      const { postPaymentJournal } = require('./accounting.service');
-      await postPaymentJournal({ payment: saved, sale, methodAccountId });
+    let methodAccountId = pm?.AccountId;
+    if (!methodAccountId) {
+      // fallback a efectivo si no hay cuenta configurada en el metodo
+      const { getSystemAccount } = require('./accounting.service');
+      methodAccountId = await getSystemAccount('CASH');
     }
+    const { postPaymentJournal } = require('./accounting.service');
+    await postPaymentJournal({ payment: saved, sale, methodAccountId });
   } catch (_) { /* noop contable */ }
   return getSaleBalance(saleId);
 }

@@ -292,43 +292,37 @@ async function trialBalanceEntries({ code, from, to }) {
 }
 
 async function incomeFromGL({ from, to, clientId, sellerId } = {}) {
-  const { where, vals, saleJoin } = buildIncomeQuery({ from, to, clientId, sellerId });
-  const sql = `
-    SELECT a."Code", a."Name", a."Type",
-           SUM(COALESCE(l."Debit",0)) AS debit,
-           SUM(COALESCE(l."Credit",0)) AS credit
-    FROM ac."JournalLine" l
-    JOIN ac."JournalEntry" j ON j."JournalId" = l."JournalId"
-    JOIN ac."Account" a ON a."AccountId" = l."AccountId"
-    ${saleJoin || ''}
-    WHERE ${where}
-    GROUP BY a."Code", a."Name", a."Type"
-    ORDER BY a."Code" ASC`;
-  const rows = await dataSource.query(sql, vals);
-  const sections = {
-    revenue: { total: 0, breakdown: {} },
-    cogs: { total: 0, breakdown: {} },
-    expenses: { total: 0, breakdown: {} },
-  };
+  // Ingresos y métricas automatizados desde operaciones (pagos, ventas, gastos)
+  const payVals = []; let wherePay = '1=1';
+  if (from) { payVals.push(from); wherePay += ` AND p."Fecha" >= $${payVals.length}`; }
+  if (to) { payVals.push(to); wherePay += ` AND p."Fecha" <= $${payVals.length}`; }
+  const payRow = await dataSource.query(`SELECT COALESCE(SUM(p."Monto"),0) AS total FROM ac."Payment" p WHERE ${wherePay}`, payVals);
+  const revenueAuto = Number(payRow[0]?.total || 0);
 
-  rows.forEach((r) => {
-    if (!['REVENUE', 'COGS', 'EXPENSE'].includes(r.Type)) return;
-    const bucketInfo = resolveIncomeBucket(r.Code || '', r.Type);
-    if (!bucketInfo) return;
-    const amount = Number(normalizeAmount(r.Type, r.debit, r.credit).toFixed(2));
-    if (Math.abs(amount) < 0.005) return;
-    const section = sections[bucketInfo.section];
-    if (!section.breakdown[bucketInfo.bucket]) {
-      section.breakdown[bucketInfo.bucket] = { label: bucketInfo.label, total: 0, accounts: [] };
-    }
-    section.breakdown[bucketInfo.bucket].accounts.push({
-      code: r.Code,
-      name: r.Name,
-      amount,
-    });
-    section.breakdown[bucketInfo.bucket].total = Number((section.breakdown[bucketInfo.bucket].total + amount).toFixed(2));
-    section.total = Number((section.total + amount).toFixed(2));
-  });
+  const saleVals = []; let whereSale = '1=1';
+  if (from) { saleVals.push(from); whereSale += ` AND s."Fecha" >= $${saleVals.length}`; }
+  if (to) { saleVals.push(to); whereSale += ` AND s."Fecha" <= $${saleVals.length}`; }
+  if (clientId) { saleVals.push(clientId); whereSale += ` AND s."ClientId" = $${saleVals.length}`; }
+  if (sellerId) { saleVals.push(sellerId); whereSale += ` AND s."VendedorId" = $${saleVals.length}`; }
+  const cogsRow = await dataSource.query(`
+    SELECT COALESCE(SUM(v."Costo"),0) AS cogs
+    FROM ac."Sale" s
+    JOIN ac."Vehicle" v ON v."VehicleId" = s."VehicleId"
+    WHERE ${whereSale}
+  `, saleVals);
+  const cogsAuto = Number(cogsRow[0]?.cogs || 0);
+
+  const expVals = []; let whereExp = '1=1';
+  if (from) { expVals.push(from); whereExp += ` AND e."Fecha" >= $${expVals.length}`; }
+  if (to) { expVals.push(to); whereExp += ` AND e."Fecha" <= $${expVals.length}`; }
+  const expRow = await dataSource.query(`SELECT COALESCE(SUM(e."Monto"),0) AS exp FROM ac."Expense" e WHERE ${whereExp}`, expVals);
+  const expensesAuto = Number(expRow[0]?.exp || 0);
+
+  const sections = {
+    revenue: { total: revenueAuto, breakdown: { core: { label: 'Ingresos (pagos)', total: revenueAuto, accounts: [{ code: 'PAY', name: 'Pagos de ventas', amount: revenueAuto }] } } },
+    cogs: { total: cogsAuto, breakdown: { cogs: { label: 'Costo de ventas (vehículos)', total: cogsAuto, accounts: [{ code: 'COGS', name: 'Costo vehículos vendidos', amount: cogsAuto }] } } },
+    expenses: { total: expensesAuto, breakdown: { operational: { label: 'Gastos operativos', total: expensesAuto, accounts: [{ code: 'GTO', name: 'Gastos registrados', amount: expensesAuto }] } } },
+  };
 
   const revenueTotal = sections.revenue.total || 0;
   Object.values(sections).forEach((section) => {
@@ -338,46 +332,36 @@ async function incomeFromGL({ from, to, clientId, sellerId } = {}) {
   });
 
   const totals = {
-    revenue: Number(sections.revenue.total.toFixed(2)),
-    cogs: Number(sections.cogs.total.toFixed(2)),
-    expenses: Number(sections.expenses.total.toFixed(2)),
+    revenue: Number(revenueAuto.toFixed(2)),
+    cogs: Number(cogsAuto.toFixed(2)),
+    expenses: Number(expensesAuto.toFixed(2)),
   };
   const grossProfit = Number((totals.revenue - totals.cogs).toFixed(2));
+  totals.grossProfit = grossProfit;
 
-  const operatingExpenses = Number((
-    (sections.expenses.breakdown.operational?.total || 0) +
-    (sections.expenses.breakdown.administrative?.total || 0) +
-    (sections.expenses.breakdown.sales?.total || 0)
-  ).toFixed(2));
-  const otherExpenseTotal = Number((sections.expenses.breakdown.other?.total || 0).toFixed(2));
-  const taxes = Number((sections.expenses.breakdown.taxes?.total || 0).toFixed(2));
-  const otherIncome = Number((
-    (sections.revenue.breakdown.financial?.total || 0) +
-    (sections.revenue.breakdown.other?.total || 0)
-  ).toFixed(2));
+  const operatingExpenses = expensesAuto;
   const ebitda = Number((grossProfit - operatingExpenses).toFixed(2));
   const operatingIncome = ebitda;
-  const pretaxIncome = Number((operatingIncome + otherIncome - otherExpenseTotal).toFixed(2));
-  const netIncome = Number((pretaxIncome - taxes).toFixed(2));
-
-  totals.grossProfit = grossProfit;
+  const pretaxIncome = operatingIncome;
+  const taxes = 0;
+  const netIncome = pretaxIncome;
   totals.netIncome = netIncome;
 
   const metrics = {
     operatingExpenses,
-    otherExpenses: otherExpenseTotal,
-    otherIncome,
+    otherExpenses: 0,
+    otherIncome: 0,
     ebitda,
     operatingIncome,
     pretaxIncome,
     taxes,
     netIncome,
     expenseRatios: {
-      operational: sections.expenses.breakdown.operational?.ratio || null,
-      administrative: sections.expenses.breakdown.administrative?.ratio || null,
-      sales: sections.expenses.breakdown.sales?.ratio || null,
-      taxes: sections.expenses.breakdown.taxes?.ratio || null,
-      other: sections.expenses.breakdown.other?.ratio || null,
+      operational: revenueTotal ? Number((operatingExpenses / revenueTotal).toFixed(4)) : null,
+      administrative: null,
+      sales: null,
+      taxes: null,
+      other: null,
     },
   };
 

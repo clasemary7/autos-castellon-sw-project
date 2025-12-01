@@ -41,15 +41,21 @@ const SalesPage = ({ onBack, onLogout }) => {
   const [clientDetail, setClientDetail] = useState(null);
   const [query, setQuery] = useState('');
   const [detailSale, setDetailSale] = useState(null); // { sale, vehicle }
+  // Vehiculos disponibles: excluye los ya vendidos para no listarlos en el dropdown
+  const soldVehicleIds = useMemo(() => new Set(sales.map(s => s.VehicleId)), [sales]);
+  const availableVehicles = useMemo(
+    () => vehicles.filter(v => !soldVehicleIds.has(v.VehicleId)),
+    [vehicles, soldVehicleIds]
+  );
 
   const vehicleMap = useMemo(() => {
     const m = {};
-    vehicles.forEach(v => {
+    availableVehicles.forEach(v => {
       const label = `${v.Marca} ${v.Modelo}${v.Placa ? ' - ' + v.Placa : ''}${v.NumeroChasis ? ' | Chasis: ' + v.NumeroChasis : ''}${v.NumeroMotor ? ' | Motor: ' + v.NumeroMotor : ''}`;
       m[v.VehicleId] = label;
     });
     return m;
-  }, [vehicles]);
+  }, [availableVehicles]);
 
   const clientMap = useMemo(() => {
     const m = {};
@@ -238,9 +244,10 @@ const SalesPage = ({ onBack, onLogout }) => {
             <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))', gap:8, marginBottom:10 }}>
               <input type="date" className="input" value={filters.from} onChange={e=>setFilters(f=>({...f, from:e.target.value}))} />
               <input type="date" className="input" value={filters.to} onChange={e=>setFilters(f=>({...f, to:e.target.value}))} />
+              {/* Filtro por vehiculo disponible */}
               <select className="input" value={filters.vehicleId} onChange={e=>setFilters(f=>({...f, vehicleId:e.target.value}))}>
                 <option value="">Vehiculo</option>
-                {vehicles.map(v=>(
+                {availableVehicles.map(v=>(
                   <option key={v.VehicleId} value={v.VehicleId}>{vehicleMap[v.VehicleId]}</option>
                 ))}
               </select>
@@ -437,7 +444,7 @@ const SalesPage = ({ onBack, onLogout }) => {
                 <label>Vehículo</label>
                 <select name="VehicleId" className="input" value={form.VehicleId} onChange={onChange} required>
                   <option value="">Seleccione</option>
-                  {vehicles.map(v => (
+                {availableVehicles.map(v => (
                     <option key={v.VehicleId} value={v.VehicleId}>{vehicleMap[v.VehicleId]}</option>
                   ))}
                 </select>
