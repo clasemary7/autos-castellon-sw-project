@@ -217,7 +217,7 @@ const JournalPage = ({ onBack, onLogout }) => {
                               ))}
                             </select>
                           </td>
-                          <td className="text-right" style={{ width: 110 }}>
+                          <td className="text-right" style={{ width: 140 }}>
                             <input
                               type="number"
                               className="input"
@@ -227,7 +227,7 @@ const JournalPage = ({ onBack, onLogout }) => {
                               onFocus={() => clearLineAmount(i, 'Debit')}
                             />
                           </td>
-                          <td className="text-right" style={{ width: 110 }}>
+                          <td className="text-right" style={{ width: 140 }}>
                             <input
                               type="number"
                               className="input"
@@ -237,8 +237,13 @@ const JournalPage = ({ onBack, onLogout }) => {
                               onFocus={() => clearLineAmount(i, 'Credit')}
                             />
                           </td>
-                          <td>
-                            <input className="input" value={l.Nota || ''} onChange={(e) => updateLine(i, 'Nota', e.target.value)} />
+                          <td style={{ minWidth: 200 }}>
+                            <input
+                              className="input"
+                              style={{ width: '100%' }}
+                              value={l.Nota || ''}
+                              onChange={(e) => updateLine(i, 'Nota', e.target.value)}
+                            />
                           </td>
                           <td>
                             <button className="btn danger" type="button" onClick={() => removeLine(i)}>Eliminar</button>
