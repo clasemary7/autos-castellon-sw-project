@@ -1,38 +1,42 @@
-﻿import React from 'react';
+import React from 'react';
 import '../App.css';
 import { motion, AnimatePresence } from 'framer-motion';
 
-const Menu = ({
-  onOpenInventory,
-  onOpenExpenses,
-  onOpenSales,
-  onOpenDashboard,
-  onOpenFinancial,
+const Menu = ({ 
+  onOpenInventory, 
+  onOpenExpenses, 
+  onOpenSales, 
+  onOpenDashboard, 
+  onOpenFinancial, 
   onOpenJournal,
   onOpenPurchases,
   onOpenUsers,
   onOpenClients,
-  onLogout,
+  onOpenAuditLog,
+  onLogout, 
   role,
-  isOpen,
-  isMobile,
-  toggleSidebar,
+  isOpen, 
+  isMobile, 
+  toggleSidebar
 }) => {
-  const normalizedRole = typeof role === 'string' ? role.normalize('NFC') : '';
-  const isOwner = normalizedRole === 'Due\u00f1o';
-  const isSeller = normalizedRole === 'Vendedor';
-  const isAccountant = normalizedRole === 'Contador';
-  const roleLabel = normalizedRole || role || '';
+  const isDueño = role === 'Dueño';
+  const isVendedor = role === 'Vendedor';
+  const isContador = role === 'Contador';
 
   return (
     <>
       {isMobile && (
-        <button className="hamburger-button" onClick={toggleSidebar}>
+        <button 
+          className="hamburger-button"
+          onClick={toggleSidebar}
+        >
           ☰
         </button>
       )}
 
-      {isMobile && isOpen && <div className="sidebar-overlay" onClick={toggleSidebar}></div>}
+      {isMobile && isOpen && (
+        <div className="sidebar-overlay" onClick={toggleSidebar}></div>
+      )}
 
       <AnimatePresence>
         {(isOpen || !isMobile) && (
@@ -40,72 +44,91 @@ const Menu = ({
             initial={{ x: isMobile ? -300 : 0 }}
             animate={{ x: 0 }}
             exit={{ x: isMobile ? -300 : 0 }}
-            transition={{ type: 'spring', stiffness: 80 }}
+            transition={{ type: "spring", stiffness: 80 }}
             className={`sidebar ${isMobile ? (isOpen ? 'open' : 'closed') : ''}`}
           >
-            <h1 className="sidebar-title">
-              Autos<span>Castellon</span>
-            </h1>
+            <h1 className="sidebar-title">Autos<span>Castellon</span></h1>
 
-              {(isOwner || isSeller) && (
-                <button className="sidebar-item" onClick={onOpenInventory}>
-                  <span className="sidebar-icon">🚗</span>
-                  <span>Inventario</span>
-                </button>
-              )}
+            <nav className="sidebar-nav">
+              {/* GESTIÓN */}
+              <p className="sidebar-section">GESTIÓN</p>
 
-              {(isOwner || isSeller || isAccountant) && (
+              {/* Ventas: Dueño, Vendedor, Contador */}
+              {(isDueño || isVendedor || isContador) && (
                 <button className="sidebar-item" onClick={onOpenSales}>
                   <span className="sidebar-icon">🧾</span>
                   <span>Ventas</span>
                 </button>
               )}
 
-              {(isOwner || isSeller) && (
+              {/* Inventario: Dueño, Vendedor */}
+              {(isDueño || isVendedor) && (
+                <button className="sidebar-item" onClick={onOpenInventory}>
+                  <span className="sidebar-icon">📦</span>
+                  <span>Inventario</span>
+                </button>
+              )}
+
+              {/* Clientes: Dueño, Vendedor */}
+              {(isDueño || isVendedor) && (
                 <button className="sidebar-item" onClick={onOpenClients}>
                   <span className="sidebar-icon">👥</span>
                   <span>Clientes</span>
                 </button>
               )}
 
-              {(isOwner || isAccountant) && (
+              {/* Gastos: Dueño, Contador */}
+              {(isDueño || isContador) && (
                 <button className="sidebar-item" onClick={onOpenExpenses}>
                   <span className="sidebar-icon">💸</span>
-                  <span>Gastos de mantenimiento</span>
+                  <span>Gastos</span>
                 </button>
               )}
 
-              {(isOwner || isAccountant) && (
+              {/* Compras: Dueño, Contador */}
+              {(isDueño || isContador) && (
                 <button className="sidebar-item" onClick={onOpenPurchases}>
                   <span className="sidebar-icon">🛒</span>
                   <span>Compras</span>
                 </button>
               )}
 
-              {(isOwner || isAccountant) && (
+              {/* Bitácora: Dueño, Contador */}
+              {(isDueño || isContador) && (
                 <button className="sidebar-item" onClick={onOpenJournal}>
                   <span className="sidebar-icon">📘</span>
-                  <span>Contabilidad</span>
+                  <span>Bitácora</span>
                 </button>
               )}
 
-              {isOwner && (
+              {(isDueño || isContador) && (
+                <button className="sidebar-item" onClick={onOpenAuditLog}>
+                  <span className="sidebar-icon">dY!</span>
+                  <span>Audit Log</span>
+                </button>
+              )}
+
+              {/* Usuarios: Solo Dueño */}
+              {isDueño && (
                 <button className="sidebar-item" onClick={onOpenUsers}>
                   <span className="sidebar-icon">👤</span>
                   <span>Usuarios</span>
                 </button>
               )}
 
+              {/* ANÁLISIS */}
               <p className="sidebar-section">ANÁLISIS</p>
 
-              {(isOwner || isAccountant) && (
+              {/* Dashboard: Dueño, Contador */}
+              {(isDueño || isContador) && (
                 <button className="sidebar-item" onClick={onOpenDashboard}>
                   <span className="sidebar-icon">📊</span>
                   <span>Dashboard</span>
                 </button>
               )}
 
-              {(isOwner || isAccountant) && (
+              {/* Reportes: Dueño, Contador */}
+              {(isDueño || isContador) && (
                 <button className="sidebar-item" onClick={onOpenFinancial}>
                   <span className="sidebar-icon">📑</span>
                   <span>Reportes</span>
@@ -114,10 +137,8 @@ const Menu = ({
             </nav>
 
             <div className="sidebar-footer">
-              <p className="sidebar-role">{roleLabel ? `Rol: ${roleLabel}` : ''}</p>
-              <button className="sidebar-logout" onClick={onLogout}>
-                Cerrar sesión
-              </button>
+              <p className="sidebar-role">{role ? `Rol: ${role}` : ''}</p>
+              <button className="sidebar-logout" onClick={onLogout}>Cerrar sesión</button>
             </div>
           </motion.div>
         )}
@@ -127,5 +148,3 @@ const Menu = ({
 };
 
 export default Menu;
-
-
