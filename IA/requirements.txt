@@ -7,3 +7,4 @@ scikit-learn
 python-dateutil
 flask-cors
 python-dotenv
+gunicorn
