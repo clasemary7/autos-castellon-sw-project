@@ -15,6 +15,9 @@ import ClientsPage from './components/ClientsPage';
 import './App.css';
 import { useSidebar } from './components/hooks/useSidebar';
 
+// Point axios to backend API; in dev CRA proxy handles '', in prod use REACT_APP_API_URL
+axios.defaults.baseURL = process.env.REACT_APP_API_URL || '';
+
 function App() {
   const [view, setView] = useState('login');
   const [role, setRole] = useState(null);
