@@ -47,20 +47,17 @@ const Menu = ({
               Autos<span>Castellon</span>
             </h1>
 
-            <nav className="sidebar-nav">
-              <p className="sidebar-section">GESTIÓN</p>
+              {(isOwner || isSeller) && (
+                <button className="sidebar-item" onClick={onOpenInventory}>
+                  <span className="sidebar-icon">🚗</span>
+                  <span>Inventario</span>
+                </button>
+              )}
 
               {(isOwner || isSeller || isAccountant) && (
                 <button className="sidebar-item" onClick={onOpenSales}>
                   <span className="sidebar-icon">🧾</span>
                   <span>Ventas</span>
-                </button>
-              )}
-
-              {(isOwner || isSeller) && (
-                <button className="sidebar-item" onClick={onOpenInventory}>
-                  <span className="sidebar-icon">🚗</span>
-                  <span>Inventario</span>
                 </button>
               )}
 
