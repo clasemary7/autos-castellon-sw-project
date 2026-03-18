@@ -1,130 +1,217 @@
-﻿import React, { useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 
-const SESSION_DURATION_MS = 8 * 60 * 60 * 1000; // 8 horas
+function useAuthHeader() {
+  const token = localStorage.getItem('token');
+  return useMemo(() => (token ? { Authorization: `Bearer ${token}` } : {}), [token]);
+}
 
-const Login = ({ onSuccess, sessionError = '' }) => {
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
+const JournalPage = () => {
+  const headers = useAuthHeader();
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [items, setItems] = useState([]);
+  const [detail, setDetail] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [attempts, setAttempts] = useState(0);
-  const [isBlocked, setIsBlocked] = useState(false);
+  const [periodStatus, setPeriodStatus] = useState(null);
+  const [periodYear, setPeriodYear] = useState(new Date().getFullYear());
+  const [periodMonth, setPeriodMonth] = useState(new Date().getMonth() + 1);
 
-  const MAX_ATTEMPTS = 3;
-
-  const handleLogin = async (e) => {
-    e.preventDefault();
-
-    if (isBlocked) return;
-
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
     try {
-      const response = await axios.post('/login', { username, password });
-      const { token, role } = response.data;
+      const params = {};
+      if (from) params.from = from;
+      if (to) params.to = to;
+      const res = await axios.get('/journal', { headers, params });
+      setItems(res.data || []);
+    } catch (e) {
+      setError('No se pudieron cargar los asientos contables');
+    } finally {
+      setLoading(false);
+    }
+  }, [from, headers, to]);
 
-      localStorage.setItem('token', token);
-      localStorage.setItem('role', role);
-      axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
-      console.log('Login successful:', response.data);
+  useEffect(() => { load(); }, [load]);
 
-      // reset de errores e intentos
-      setError('');
-      setAttempts(0);
-      setIsBlocked(false);
+  const loadPeriodStatus = useCallback(async () => {
+    try {
+      const res = await axios.get('/fiscal-periods', { headers, params: { year: periodYear } });
+      const row = (res.data || []).find((p) => Number(p.Month) === Number(periodMonth));
+      setPeriodStatus(row || null);
+    } catch (e) {
+      setPeriodStatus(null);
+    }
+  }, [headers, periodMonth, periodYear]);
 
-      // ==== TIMER DE 8 HORAS PARA CERRAR / EXPIRAR SESIÓN ====
-      setTimeout(() => {
-        // Limpia la sesión
-        localStorage.removeItem('token');
-        localStorage.removeItem('role');
+  useEffect(() => { loadPeriodStatus(); }, [loadPeriodStatus]);
 
-        // Si quieres mandar también un flag de sesión expirada:
-        // localStorage.setItem('sessionExpired', 'true');
+  const openPeriod = async () => {
+    try {
+      await axios.post('/fiscal-periods/open', { year: periodYear, month: periodMonth }, { headers });
+      await loadPeriodStatus();
+    } catch (e) {
+      setError('No se pudo abrir el periodo fiscal');
+    }
+  };
 
-        // Intenta cerrar la ventana (funciona en Electron o ventanas abiertas por JS)
-        window.close?.();
+  const closePeriod = async () => {
+    try {
+      await axios.post('/fiscal-periods/close', { year: periodYear, month: periodMonth }, { headers });
+      await loadPeriodStatus();
+    } catch (e) {
+      setError('No se pudo cerrar el periodo fiscal');
+    }
+  };
 
-        // En navegadores normales al menos recarga y vuelve al login
-        if (!window.closed) {
-          window.location.reload();
-        }
-      }, SESSION_DURATION_MS);
-      // =======================================================
-
-      if (typeof onSuccess === 'function') onSuccess({ token, role });
-    } catch (err) {
-      setAttempts((prev) => {
-        const newAttempts = prev + 1;
-
-        if (newAttempts >= MAX_ATTEMPTS) {
-          setIsBlocked(true);
-          setError('Usuario bloqueado por demasiados intentos fallidos.');
-        } else {
-          const restantes = MAX_ATTEMPTS - newAttempts;
-          setError(`Credenciales inválidas. Intentos restantes: ${restantes}`);
-        }
-
-        return newAttempts;
-      });
+  const openDetail = async (id) => {
+    try {
+      const res = await axios.get(`/journal/${id}`, { headers });
+      setDetail(res.data || null);
+    } catch (e) {
+      setError('No se pudo cargar el detalle del asiento');
     }
   };
 
   return (
-    <div className="login-container">
-      <div className="left-section">
-        <div className="circle"></div>
-        <h1 className="welcome-text">BIENVENIDO</h1>
-        <h2 className="company-name">AUTOS CASTELLÓN</h2>
+    <div className="page-wrapper">
+      <div className="page-header">
+        <h2 style={{ margin: 0 }}>Contabilidad (Libro diario)</h2>
       </div>
-      <div className="right-section">
-        <form onSubmit={handleLogin} aria-label="Login form">
-          <div className="input-group">
-            <span className="icon" aria-hidden="true">👤</span>
-            <input
-              type="text"
-              placeholder="USUARIO"
-              className="input"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              aria-label="Username"
-              disabled={isBlocked}
-            />
-          </div>
-          <div className="input-group">
-            <span className="icon" aria-hidden="true">🔒</span>
-            <input
-              type={showPassword ? 'text' : 'password'}
-              placeholder="CONTRASEÑA"
-              className="input"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              aria-label="Password"
-              disabled={isBlocked}
-            />
-            <button
-              type="button"
-              className="show-button"
-              onClick={() => setShowPassword(!showPassword)}
-              aria-label={showPassword ? 'Hide password' : 'Show password'}
-              disabled={isBlocked}
-            >
-              {showPassword ? 'HIDE' : 'SHOW'}
-            </button>
-          </div>
-          <button
-            type="submit"
-            className="login-button"
-            disabled={isBlocked}
-          >
-            LOGIN
-          </button>
-        </form>
 
-        {error && <p className="error-message">{error}</p>}
-        {!error && sessionError && <p className="error-message">{sessionError}</p>}
+      {error && <div style={{ color: 'red' }}>{error}</div>}
+
+      <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+        <input type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)} />
+        <input type="date" className="input" value={to} onChange={(e) => setTo(e.target.value)} />
+        <button className="btn" onClick={load}>Actualizar</button>
       </div>
+
+      <div style={{ display: 'flex', gap: 8, marginBottom: 12, alignItems: 'center' }}>
+        <label>Periodo fiscal</label>
+        <input
+          type="number"
+          className="input"
+          style={{ width: 90 }}
+          value={periodYear}
+          onChange={(e) => setPeriodYear(Number(e.target.value))}
+        />
+        <select
+          className="input"
+          value={periodMonth}
+          onChange={(e) => setPeriodMonth(Number(e.target.value))}
+        >
+          {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+            <option key={m} value={m}>{String(m).padStart(2, '0')}</option>
+          ))}
+        </select>
+        <button className="btn" onClick={openPeriod}>Abrir periodo</button>
+        <button className="btn" onClick={closePeriod}>Cerrar periodo</button>
+        <span style={{ color: periodStatus?.Closed ? '#c62828' : '#2e7d32' }}>
+          {periodStatus ? (periodStatus.Closed ? 'Cerrado' : 'Abierto') : 'No configurado'}
+        </span>
+      </div>
+
+      {loading ? (
+        <div>Cargando...</div>
+      ) : (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Fecha</th>
+                <th>Concepto</th>
+                <th className="text-right">Debe</th>
+                <th className="text-right">Haber</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((row) => (
+                <tr key={row.JournalId}>
+                  <td>{(row.Fecha || '').slice(0, 10)}</td>
+                  <td>{row.Concepto}</td>
+                  <td className="text-right">{Number(row.TotalDebit || 0).toLocaleString()}</td>
+                  <td className="text-right">{Number(row.TotalCredit || 0).toLocaleString()}</td>
+                  <td>
+                    <button className="btn" onClick={() => openDetail(row.JournalId)}>Ver detalle</button>
+                  </td>
+                </tr>
+              ))}
+              {items.length === 0 && (
+                <tr>
+                  <td colSpan="5">Sin asientos</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {detail && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.35)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+            zIndex: 999,
+          }}
+          onClick={() => setDetail(null)}
+        >
+          <div
+            style={{ background: '#fff', borderRadius: 8, maxWidth: '900px', width: '100%', maxHeight: '90vh', overflowY: 'auto', padding: 16 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <h3 style={{ margin: 0 }}>Asiento #{detail.header?.JournalId}</h3>
+              <button className="btn" onClick={() => setDetail(null)}>Cerrar</button>
+            </div>
+            <div style={{ marginBottom: 8, color: '#555' }}>
+              <div><strong>Fecha:</strong> {(detail.header?.Fecha || '').slice(0, 10)}</div>
+              <div><strong>Concepto:</strong> {detail.header?.Concepto || '-'}</div>
+              <div><strong>Documento:</strong> {detail.header?.SupportDocNumber || '-'}</div>
+              <div><strong>Detalle:</strong> {detail.header?.SupportDocDescription || '-'}</div>
+            </div>
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Cuenta</th>
+                    <th>Nombre</th>
+                    <th className="text-right">Debe</th>
+                    <th className="text-right">Haber</th>
+                    <th>Nota</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(detail.lines || []).map((line) => (
+                    <tr key={line.LineId}>
+                      <td>{line.Code || line.AccountId}</td>
+                      <td>{line.Name || '-'}</td>
+                      <td className="text-right">{Number(line.Debit || 0).toLocaleString()}</td>
+                      <td className="text-right">{Number(line.Credit || 0).toLocaleString()}</td>
+                      <td>{line.Nota || ''}</td>
+                    </tr>
+                  ))}
+                  {(!detail.lines || detail.lines.length === 0) && (
+                    <tr>
+                      <td colSpan="5">Sin lineas</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
 
-export default Login;
+export default JournalPage;

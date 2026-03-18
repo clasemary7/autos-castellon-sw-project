@@ -11,7 +11,10 @@ import {
   Legend,
 } from 'recharts';
 
-function useAuthHeader() { const t=localStorage.getItem('token'); return t?{Authorization:`Bearer ${t}`}:{ }; }
+function useAuthHeader() {
+  const t = localStorage.getItem('token');
+  return useMemo(() => (t ? { Authorization: `Bearer ${t}` } : {}), [t]);
+}
 
 const FinancialReportsPage = ({ onBack, onLogout }) => {
   const headers = useAuthHeader();

@@ -6,7 +6,7 @@ const Login = ({ onSuccess, sessionError = '' }) => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
-  const [attempts, setAttempts] = useState(0);      // intentos fallidos
+  const [, setAttempts] = useState(0);      // intentos fallidos
   const [isBlocked, setIsBlocked] = useState(false); // cuenta bloqueada
 
   const MAX_ATTEMPTS = 3;
@@ -57,16 +57,23 @@ const Login = ({ onSuccess, sessionError = '' }) => {
         <h2 className="company-name">AUTOS CASTELLÓN</h2>
       </div>
       <div className="right-section">
-        <form onSubmit={handleLogin} aria-label="Login form">
+        <form onSubmit={handleLogin} aria-label="Login form" autoComplete="off">
           <div className="input-group">
             <span className="icon" aria-hidden="true">👤</span>
             <input
               type="text"
+              name="login_user"
               placeholder="USUARIO"
               className="input"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               aria-label="Username"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              data-lpignore="true"
+              data-1p-ignore="true"
               disabled={isBlocked}
             />
           </div>
@@ -74,11 +81,15 @@ const Login = ({ onSuccess, sessionError = '' }) => {
             <span className="icon" aria-hidden="true">🔒</span>
             <input
               type={showPassword ? 'text' : 'password'}
+              name="login_password"
               placeholder="CONTRASEÑA"
               className="input"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               aria-label="Password"
+              autoComplete="new-password"
+              data-lpignore="true"
+              data-1p-ignore="true"
               disabled={isBlocked}
             />
             <button

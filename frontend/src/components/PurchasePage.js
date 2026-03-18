@@ -1,7 +1,10 @@
-import React, { useEffect, useMemo, useState, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 
-function useAuthHeader(){ const t=localStorage.getItem('token'); return t?{Authorization:`Bearer ${t}`}:{ }; }
+function useAuthHeader() {
+  const t = localStorage.getItem('token');
+  return useMemo(() => (t ? { Authorization: `Bearer ${t}` } : {}), [t]);
+}
 
 const empty = {
   Fecha: new Date().toISOString().slice(0,10),
@@ -44,20 +47,20 @@ const PurchasePage = ({ onBack, onLogout }) => {
     });
   }, [purchases]);
 
-  useEffect(() => { (async ()=>{
-    setLoading(true); setError('');
-    try{ await loadPurchases(); }
-    catch(e){ setError('No se pudieron cargar compras'); }
-    setLoading(false);
-  })(); }, []);
-
-  async function loadPurchases(){
+  const loadPurchases = useCallback(async () => {
     try{
       const params = {}; if(pFrom) params.from = pFrom; if(pTo) params.to = pTo;
       const r = await axios.get('/reports/purchases', { headers, params });
       setPurchases(r.data||[]);
     }catch(e){ setError('No se pudo cargar compras'); }
-  }
+  }, [headers, pFrom, pTo]);
+
+  useEffect(() => { (async ()=>{
+    setLoading(true); setError('');
+    try{ await loadPurchases(); }
+    catch(e){ setError('No se pudieron cargar compras'); }
+    setLoading(false);
+  })(); }, [loadPurchases]);
 
   async function exportPurchasesPdf(){
     try{ const params={}; if(pFrom) params.from=pFrom; if(pTo) params.to=pTo; const r=await axios.get('/reports/purchases/pdf',{headers,params,responseType:'blob'}); const blob=new Blob([r.data],{type:'application/pdf'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='reporte-compras.pdf'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);}catch(e){ setError('No se pudo exportar PDF de compras'); }

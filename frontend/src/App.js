@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import Login from './components/Login';
 import VehiclesPage from './components/VehiclesPage';
@@ -36,6 +36,46 @@ function App() {
 
   const { isOpen, isMobile, toggleSidebar } = useSidebar();
 
+  const clearSession = useCallback((message = '') => {
+    localStorage.removeItem('token');
+    localStorage.removeItem('role');
+    delete axios.defaults.headers.common['Authorization'];
+    setRole(null);
+    setView('login');
+    setSessionMessage(message);
+  }, []);
+
+  const verifySession = useCallback(async (showMessageOnError = true) => {
+    setIsCheckingSession(true);
+    try {
+      let lastError = null;
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        try {
+          const { data } = await axios.get('/me');
+          setRole(data.role);
+          setView('inventory');
+          setSessionMessage('');
+          setIsCheckingSession(false);
+          return;
+        } catch (err) {
+          lastError = err;
+          const status = err?.response?.status;
+          if (status === 401 || status === 403) {
+            throw err;
+          }
+          // If backend is still booting, wait and retry.
+          await new Promise((r) => setTimeout(r, 800));
+        }
+      }
+      throw lastError || new Error('Session check failed');
+    } catch (err) {
+      console.error('Session check failed', err?.response?.status || err?.message);
+      clearSession(showMessageOnError ? 'Tu sesion expiro, inicia nuevamente.' : '');
+    } finally {
+      setIsCheckingSession(false);
+    }
+  }, [clearSession]);
+
   useEffect(() => {
     const token = localStorage.getItem('token');
     if (!token) {
@@ -45,31 +85,7 @@ function App() {
     }
     axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
     verifySession(false);
-  }, []);
-
-  async function verifySession(showMessageOnError = true) {
-    setIsCheckingSession(true);
-    try {
-      const { data } = await axios.get('/me');
-      setRole(data.role);
-      setView('inventory');
-      setSessionMessage('');
-    } catch (err) {
-      console.error('Session check failed', err?.response?.status || err?.message);
-      clearSession(showMessageOnError ? 'Tu sesion expiro, inicia nuevamente.' : '');
-    } finally {
-      setIsCheckingSession(false);
-    }
-  }
-
-  function clearSession(message = '') {
-    localStorage.removeItem('token');
-    localStorage.removeItem('role');
-    delete axios.defaults.headers.common['Authorization'];
-    setRole(null);
-    setView('login');
-    setSessionMessage(message);
-  }
+  }, [verifySession]);
 
   function handleLoginSuccess({ token }) {
     if (token) {

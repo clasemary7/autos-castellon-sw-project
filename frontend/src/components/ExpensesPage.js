@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 
 function useAuthHeader() {
   const token = localStorage.getItem('token');
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  return useMemo(() => (token ? { Authorization: `Bearer ${token}` } : {}), [token]);
 }
 
 const emptyExpense = {
@@ -28,24 +28,7 @@ const ExpensesPage = () => {
   const [editingId, setEditingId] = useState(null);
   const [vehicleDetail, setVehicleDetail] = useState(null);
 
-  async function loadAll() {
-    setLoading(true);
-    setError('');
-    try {
-      const [veh, cat] = await Promise.all([
-        axios.get('/vehicles?take=500', { headers }),
-        axios.get('/catalogs/expense-categories', { headers }),
-      ]);
-      setVehicles(veh.data || []);
-      setCategories(cat.data || []);
-    } catch (e) {
-      setError('No se pudieron cargar catalogos');
-    }
-    await load();
-    setLoading(false);
-  }
-
-  async function load() {
+  const load = useCallback(async () => {
     const params = {};
     if (filters.vehicleId) params.vehicleId = filters.vehicleId;
     if (filters.categoryId) params.categoryId = filters.categoryId;
@@ -61,9 +44,26 @@ const ExpensesPage = () => {
     } catch (e) {
       setError('No se pudo cargar gastos');
     }
-  }
+  }, [filters, headers]);
 
-  useEffect(() => { loadAll(); }, []);
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [veh, cat] = await Promise.all([
+        axios.get('/vehicles?take=500', { headers }),
+        axios.get('/catalogs/expense-categories', { headers }),
+      ]);
+      setVehicles(veh.data || []);
+      setCategories(cat.data || []);
+    } catch (e) {
+      setError('No se pudieron cargar catalogos');
+    }
+    await load();
+    setLoading(false);
+  }, [headers, load]);
+
+  useEffect(() => { loadAll(); }, [loadAll]);
 
   function onChange(e) {
     const { name, value } = e.target;

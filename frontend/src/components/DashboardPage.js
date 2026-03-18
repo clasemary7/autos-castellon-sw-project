@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import {
   ResponsiveContainer,
@@ -18,7 +18,7 @@ import {
 
 function useAuthHeader() {
   const token = localStorage.getItem('token');
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  return useMemo(() => (token ? { Authorization: `Bearer ${token}` } : {}), [token]);
 }
 
 const DashboardPage = ({ onBack, onLogout }) => {
@@ -172,7 +172,7 @@ const DashboardPage = ({ onBack, onLogout }) => {
   const comparatives = insights?.comparatives || [];
   const recommendations = insights?.recommendations || [];
 
-  async function load() {
+  const load = useCallback(async () => {
     setError('');
     try {
       const params = {};
@@ -193,9 +193,9 @@ const DashboardPage = ({ onBack, onLogout }) => {
     } catch (e) {
       setError('No se pudieron cargar los datos del dashboard');
     }
-  }
+  }, [from, to, headers]);
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [load]);
 
   useEffect(() => {
     // Log para verificar que el estado se actualiza

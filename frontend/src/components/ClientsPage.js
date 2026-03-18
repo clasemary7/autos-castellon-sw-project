@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 
 function useAuthHeader() {
   const t = localStorage.getItem('token');
-  return t ? { Authorization: `Bearer ${t}` } : {};
+  return useMemo(() => (t ? { Authorization: `Bearer ${t}` } : {}), [t]);
 }
 
 const empty = { Name: '', DocId: '', Phone: '', Email: '', Address: '', City: '' };
@@ -21,27 +21,7 @@ const ClientsPage = ({ onBack, onLogout }) => {
   const [isLoadingSales, setIsLoadingSales] = useState(false);
   const [paymentsModal, setPaymentsModal] = useState(null); // { client, sales }
 
-  async function load() {
-    setError('');
-    try {
-      const params = {};
-      if (q) params.q = q;
-      const [clientsRes, vehiclesRes, saleTypesRes] = await Promise.all([
-        axios.get('/clients', { headers, params }),
-        axios.get('/vehicles?take=500', { headers }),
-        axios.get('/catalogs/sale-types', { headers }),
-      ]);
-      setItems(clientsRes.data || []);
-      setVehicles(vehiclesRes.data || []);
-      setSaleTypes(saleTypesRes.data || []);
-      await loadClientSales(clientsRes.data || []);
-    } catch (e) {
-      setError('No se pudieron cargar clientes');
-    }
-  }
-  useEffect(() => { load(); }, []);
-
-  async function loadClientSales(clients = []) {
+  const loadClientSales = useCallback(async (clients = []) => {
     setIsLoadingSales(true);
     try {
       const clientIds = new Set((clients || []).map((c) => c.ClientId));
@@ -69,7 +49,28 @@ const ClientsPage = ({ onBack, onLogout }) => {
     } finally {
       setIsLoadingSales(false);
     }
-  }
+  }, [headers]);
+
+  const load = useCallback(async () => {
+    setError('');
+    try {
+      const params = {};
+      if (q) params.q = q;
+      const [clientsRes, vehiclesRes, saleTypesRes] = await Promise.all([
+        axios.get('/clients', { headers, params }),
+        axios.get('/vehicles?take=500', { headers }),
+        axios.get('/catalogs/sale-types', { headers }),
+      ]);
+      setItems(clientsRes.data || []);
+      setVehicles(vehiclesRes.data || []);
+      setSaleTypes(saleTypesRes.data || []);
+      await loadClientSales(clientsRes.data || []);
+    } catch (e) {
+      setError('No se pudieron cargar clientes');
+    }
+  }, [headers, loadClientSales, q]);
+
+  useEffect(() => { load(); }, [load]);
 
   function onChange(e) {
     const { name, value } = e.target;

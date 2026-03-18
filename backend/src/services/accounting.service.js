@@ -1,4 +1,5 @@
 const { dataSource } = require('../db/data-source');
+const { parseLocalDateTime, toLocalDateTime } = require('../utils/date');
 
 async function getSystemAccount(key) {
   const row = (await dataSource.query('SELECT "AccountId" FROM ac."SystemAccount" WHERE "Key"=$1', [key]))[0];
@@ -6,10 +7,26 @@ async function getSystemAccount(key) {
   return Number(row.AccountId);
 }
 
-async function postJournal({ Fecha, Concepto, RefType, RefId, SupportDocNumber, SupportDocDescription, lines }) {
+async function ensureFiscalPeriodOpen(year, month, queryRunner) {
+  const q = queryRunner ? queryRunner.query.bind(queryRunner) : dataSource.query.bind(dataSource);
+  const rows = await q(
+    'SELECT "Closed" FROM ac."FiscalPeriod" WHERE "Year"=$1 AND "Month"=$2',
+    [year, month]
+  );
+  if (!rows || rows.length === 0) {
+    await q(
+      'INSERT INTO ac."FiscalPeriod"("Year","Month","Closed") VALUES ($1,$2,FALSE) ON CONFLICT ("Year","Month") DO NOTHING',
+      [year, month]
+    );
+    return { Closed: false };
+  }
+  return rows[0];
+}
+
+async function postJournal({ Fecha, Concepto, RefType, RefId, SupportDocNumber, SupportDocDescription, lines, queryRunner }) {
   // lines: [{ AccountId, Debit, Credit, VehicleId?, ClientId?, Nota? }]
   if (!Fecha) throw new Error('Fecha requerida');
-  const dt = new Date(Fecha);
+  const dt = parseLocalDateTime(Fecha);
   if (Number.isNaN(dt.getTime())) throw new Error('Fecha invalida');
   const conceptoStr = String(Concepto || '').trim();
   if (!conceptoStr) throw new Error('Concepto requerido');
@@ -22,11 +39,10 @@ async function postJournal({ Fecha, Concepto, RefType, RefId, SupportDocNumber, 
   if (lines.length < 2) throw new Error('El asiento requiere al menos dos lineas');
 
   // Validar periodo fiscal
-  const year = dt.getUTCFullYear();
-  const month = dt.getUTCMonth() + 1;
-  const periodRows = await dataSource.query('SELECT "Closed" FROM ac."FiscalPeriod" WHERE "Year"=$1 AND "Month"=$2', [year, month]);
-  if (!periodRows || periodRows.length === 0) throw new Error('Periodo fiscal no configurado');
-  if (periodRows[0]?.Closed) throw new Error('Periodo fiscal cerrado');
+  const year = dt.getFullYear();
+  const month = dt.getMonth() + 1;
+  const period = await ensureFiscalPeriodOpen(year, month, queryRunner);
+  if (period?.Closed) throw new Error('Periodo fiscal cerrado');
 
   const accountIds = new Set();
   let totalD = 0;
@@ -51,18 +67,16 @@ async function postJournal({ Fecha, Concepto, RefType, RefId, SupportDocNumber, 
   const ids = Array.from(accountIds);
   if (ids.length) {
     const ph = ids.map((_, i) => `$${i + 1}`).join(',');
-    const rows = await dataSource.query(`SELECT "AccountId" FROM ac."Account" WHERE "AccountId" IN (${ph})`, ids);
+    const q = queryRunner ? queryRunner.query.bind(queryRunner) : dataSource.query.bind(dataSource);
+    const rows = await q(`SELECT "AccountId" FROM ac."Account" WHERE "AccountId" IN (${ph})`, ids);
     const found = new Set((rows || []).map(r => Number(r.AccountId)));
     const missing = ids.filter(id => !found.has(Number(id)));
     if (missing.length) throw new Error(`Cuenta inexistente: ${missing[0]}`);
   }
 
-  const queryRunner = dataSource.createQueryRunner();
-  await queryRunner.connect();
-  try {
-    await queryRunner.startTransaction();
-    const jr = await queryRunner.manager.insert('JournalEntry', {
-      Fecha: dt.toISOString(),
+  const insertWithManager = async (manager) => {
+    const jr = await manager.insert('JournalEntry', {
+      Fecha: toLocalDateTime(dt),
       Concepto: conceptoStr,
       RefType: RefType || null,
       RefId: RefId || null,
@@ -72,7 +86,7 @@ async function postJournal({ Fecha, Concepto, RefType, RefId, SupportDocNumber, 
     });
     const JournalId = jr.identifiers[0].JournalId || jr.raw[0]?.JournalId;
     for (const l of lines) {
-      await queryRunner.manager.insert('JournalLine', {
+      await manager.insert('JournalLine', {
         JournalId,
         AccountId: Number(l.AccountId),
         Debit: Number(l.Debit || 0),
@@ -82,13 +96,25 @@ async function postJournal({ Fecha, Concepto, RefType, RefId, SupportDocNumber, 
         Nota: l.Nota || null,
       });
     }
-    await queryRunner.commitTransaction();
     return { JournalId };
+  };
+
+  if (queryRunner) {
+    return insertWithManager(queryRunner.manager);
+  }
+
+  const qr = dataSource.createQueryRunner();
+  await qr.connect();
+  try {
+    await qr.startTransaction();
+    const result = await insertWithManager(qr.manager);
+    await qr.commitTransaction();
+    return result;
   } catch (e) {
-    await queryRunner.rollbackTransaction();
+    await qr.rollbackTransaction();
     throw e;
   } finally {
-    await queryRunner.release();
+    await qr.release();
   }
 }
 
@@ -115,6 +141,7 @@ async function postSaleJournal({ sale, vehicle, saleTypeName }) {
       { AccountId: cogsAcct, Debit: cost, Credit: 0 },
       { AccountId: invAcct, Debit: 0, Credit: cost },
     ],
+    queryRunner: sale.__queryRunner,
   });
 }
 
@@ -129,6 +156,7 @@ async function postPaymentJournal({ payment, sale, methodAccountId }) {
       { AccountId: accountId, Debit: Number(payment.Monto||0), Credit: 0 },
       { AccountId: arAcct, Debit: 0, Credit: Number(payment.Monto||0) },
     ],
+    queryRunner: payment.__queryRunner,
   });
 }
 
@@ -145,6 +173,7 @@ async function postPurchaseJournal({ purchase, isCredit }) {
       { AccountId: invAcct, Debit: Number(purchase.CostoTotal||0), Credit: 0 },
       { AccountId: creditAccount, Debit: 0, Credit: Number(purchase.CostoTotal||0) },
     ],
+    queryRunner: purchase.__queryRunner,
   });
 }
 
@@ -159,6 +188,7 @@ async function postExpenseJournal({ expense, categoryAccountId }) {
       { AccountId: accountId, Debit: Number(expense.Monto||0), Credit: 0 },
       { AccountId: cashAcct, Debit: 0, Credit: Number(expense.Monto||0) },
     ],
+    queryRunner: expense.__queryRunner,
   });
 }
 

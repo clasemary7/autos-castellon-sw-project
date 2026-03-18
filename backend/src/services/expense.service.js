@@ -1,7 +1,8 @@
 const { dataSource } = require('../db/data-source');
+const { parseLocalDateTime, toDateOnly } = require('../utils/date');
 
 function badRequest(message) {
-  const e = new Error(message || 'Datos inválidos');
+  const e = new Error(message || 'Datos invalidos');
   e.status = 400;
   return e;
 }
@@ -22,9 +23,9 @@ async function normalizeAndValidate(payload, { skipExistChecks = false } = {}) {
   };
 
   if (!out.Fecha) throw badRequest('Fecha requerida');
-  const d = new Date(out.Fecha);
-  if (Number.isNaN(d.getTime())) throw badRequest('Fecha inválida');
-  out.Fecha = d.toISOString().slice(0, 10);
+  const d = parseLocalDateTime(out.Fecha);
+  if (Number.isNaN(d.getTime())) throw badRequest('Fecha invalida');
+  out.Fecha = toDateOnly(d);
 
   const monto = Number(out.Monto);
   if (!Number.isFinite(monto) || monto <= 0) throw badRequest('Monto debe ser > 0');
@@ -35,7 +36,7 @@ async function normalizeAndValidate(payload, { skipExistChecks = false } = {}) {
   out.CategoryId = catId;
 
   if (out.VehicleId != null && out.VehicleId !== '') {
-    if (!isUuid(out.VehicleId)) throw badRequest('VehicleId inválido');
+    if (!isUuid(out.VehicleId)) throw badRequest('VehicleId invalido');
   } else {
     out.VehicleId = null;
   }
@@ -55,8 +56,8 @@ async function normalizeAndValidate(payload, { skipExistChecks = false } = {}) {
   return out;
 }
 
-function repo() {
-  return dataSource.getRepository('Expense');
+function repo(manager) {
+  return (manager || dataSource).getRepository('Expense');
 }
 
 async function listExpenses({ skip = 0, take = 50, vehicleId, from, to, categoryId } = {}) {
@@ -95,22 +96,30 @@ async function getExpense(id) {
 
 async function createExpense(payload) {
   const norm = await normalizeAndValidate(payload);
-  const entity = repo().create(norm);
-  const saved = await repo().save(entity);
-  // Asiento contable
+  const queryRunner = dataSource.createQueryRunner();
+  await queryRunner.connect();
+  await queryRunner.startTransaction();
   try {
-    const row = (await dataSource.query('SELECT "AccountId" FROM ac."ExpenseCategory" WHERE "CategoryId"=$1', [norm.CategoryId]))[0];
+    const entity = repo(queryRunner.manager).create(norm);
+    const saved = await repo(queryRunner.manager).save(entity);
+    const row = (await queryRunner.query('SELECT "AccountId" FROM ac."ExpenseCategory" WHERE "CategoryId"=$1', [norm.CategoryId]))[0];
     const categoryAccountId = row?.AccountId;
     if (categoryAccountId) {
       const { postExpenseJournal } = require('./accounting.service');
-      await postExpenseJournal({ expense: saved, categoryAccountId });
+      await postExpenseJournal({ expense: { ...saved, __queryRunner: queryRunner }, categoryAccountId });
     }
-  } catch (_) { /* noop contable */ }
-  return saved;
+    await queryRunner.commitTransaction();
+    return saved;
+  } catch (e) {
+    await queryRunner.rollbackTransaction();
+    throw e;
+  } finally {
+    await queryRunner.release();
+  }
 }
 
 async function updateExpense(id, payload) {
-  if (!isUuid(id)) throw badRequest('Id inválido');
+  if (!isUuid(id)) throw badRequest('Id invalido');
   const norm = await normalizeAndValidate(payload);
   await repo().update({ ExpenseId: id }, norm);
   return getExpense(id);
@@ -129,4 +138,3 @@ module.exports = {
   summarizeByVehicle,
   _normalizeAndValidate: normalizeAndValidate,
 };
-

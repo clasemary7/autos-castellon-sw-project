@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 
 function useAuthHeader() {
   const token = localStorage.getItem('token');
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  return useMemo(() => (token ? { Authorization: `Bearer ${token}` } : {}), [token]);
 }
 
 const emptyVehicle = {
@@ -45,7 +45,7 @@ const VehiclesPage = () => {
 
   const headers = useAuthHeader();
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
@@ -56,11 +56,9 @@ const VehiclesPage = () => {
     } finally {
       setLoading(false);
     }
-  }
+  }, [headers]);
 
-  useEffect(() => { load(); loadStatuses(); }, []);
-
-  async function loadStatuses() {
+  const loadStatuses = useCallback(async () => {
     try {
       const res = await axios.get('/catalogs/vehicle-status', { headers });
       const list = res.data || [];
@@ -72,14 +70,15 @@ const VehiclesPage = () => {
     } catch (e) {
       // ignore
     }
-  }
+  }, [headers, editingId]);
+
+  useEffect(() => { load(); loadStatuses(); }, [load, loadStatuses]);
 
   useEffect(() => {
     if (editingId || !statuses.length) return;
     const disp = statuses.find((s) => s.Name === 'DISPONIBLE') || statuses[0];
     if (disp) setForm((f) => ({ ...f, StatusId: disp.StatusId }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statuses]);
+  }, [editingId, statuses]);
 
   function onChange(e) {
     const { name, value } = e.target;

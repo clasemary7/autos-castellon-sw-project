@@ -1,5 +1,6 @@
 const { dataSource } = require('../db/data-source');
 const { postJournal, getSystemAccount } = require('./accounting.service');
+const { parseLocalDateTime, toDateOnly, toLocalDateTime } = require('../utils/date');
 
 function badRequest(message) {
   const e = new Error(message || 'Datos invalidos');
@@ -11,9 +12,9 @@ function isUuid(v) {
   return typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
 }
 
-function repo() { return dataSource.getRepository('Purchase'); }
-function vehicleRepo() { return dataSource.getRepository('Vehicle'); }
-function purchasePaymentRepo() { return dataSource.getRepository('PurchasePayment'); }
+function repo(manager) { return (manager || dataSource).getRepository('Purchase'); }
+function vehicleRepo(manager) { return (manager || dataSource).getRepository('Vehicle'); }
+function purchasePaymentRepo(manager) { return (manager || dataSource).getRepository('PurchasePayment'); }
 
 async function resolveAvailableStatusId() {
   const rows = await dataSource.query('SELECT "StatusId" FROM ac."VehicleStatus" WHERE "Name"=$1', ['DISPONIBLE']);
@@ -21,12 +22,12 @@ async function resolveAvailableStatusId() {
   return 1;
 }
 
-async function ensureVehicle({ VehicleId, Fecha, CostoTotal, vehicle }) {
+async function ensureVehicle({ VehicleId, Fecha, CostoTotal, vehicle, manager }) {
   const hasVehicleId = VehicleId !== undefined && VehicleId !== null && String(VehicleId).trim() !== '';
   if (hasVehicleId) {
     const vid = String(VehicleId).trim();
     if (!isUuid(vid)) throw badRequest('VehicleId invalido');
-    const existing = await vehicleRepo().findOne({ where: { VehicleId: vid } });
+    const existing = await vehicleRepo(manager).findOne({ where: { VehicleId: vid } });
     if (!existing) throw badRequest('Vehiculo no existe');
     return existing.VehicleId;
   }
@@ -49,36 +50,55 @@ async function ensureVehicle({ VehicleId, Fecha, CostoTotal, vehicle }) {
     StatusId: statusId,
     FechaIngreso: (Fecha ? new Date(Fecha) : new Date()).toISOString().slice(0, 10),
   };
-  const created = vehicleRepo().create(payload);
-  const saved = await vehicleRepo().save(created);
+  const created = vehicleRepo(manager).create(payload);
+  const saved = await vehicleRepo(manager).save(created);
   return saved.VehicleId;
 }
 
 async function createPurchase({ VehicleId, Fecha, Proveedor, CostoTotal, Notas, IsCredit, NumeroRecibo, vehicle }) {
-  const d = new Date(Fecha || new Date());
+  const d = parseLocalDateTime(Fecha || new Date());
   if (Number.isNaN(d.getTime())) throw badRequest('Fecha invalida');
   const costo = Number(CostoTotal);
   if (!Number.isFinite(costo) || costo < 0) throw badRequest('CostoTotal invalido');
-  const vehicleId = await ensureVehicle({ VehicleId, Fecha: d.toISOString().slice(0, 10), CostoTotal: costo, vehicle });
   const receipt = NumeroRecibo ? String(NumeroRecibo).trim() : '';
   if (!receipt) throw badRequest('NumeroRecibo requerido');
   if (receipt.length > 120) throw badRequest('NumeroRecibo demasiado largo');
 
-  const entity = repo().create({
-    VehicleId: vehicleId,
-    Fecha: d.toISOString().slice(0, 10),
-    Proveedor: Proveedor || null,
-    CostoTotal: costo,
-    Notas: Notas || null,
-    NumeroRecibo: receipt,
-  });
-  const saved = await repo().save(entity);
-  await vehicleRepo().update({ VehicleId: vehicleId }, { Costo: costo });
+  const queryRunner = dataSource.createQueryRunner();
+  await queryRunner.connect();
+  await queryRunner.startTransaction();
   try {
-    const { postPurchaseJournal } = require('./accounting.service');
-    await postPurchaseJournal({ purchase: saved, isCredit: Boolean(IsCredit) });
-  } catch (_) { /* noop contable */ }
-  return saved;
+    const vehicleId = await ensureVehicle({
+      VehicleId,
+      Fecha: toDateOnly(d),
+      CostoTotal: costo,
+      vehicle,
+      manager: queryRunner.manager,
+    });
+    const entity = repo(queryRunner.manager).create({
+      VehicleId: vehicleId,
+      Fecha: toDateOnly(d),
+      Proveedor: Proveedor || null,
+      CostoTotal: costo,
+      Notas: Notas || null,
+      NumeroRecibo: receipt,
+    });
+    const saved = await repo(queryRunner.manager).save(entity);
+    await vehicleRepo(queryRunner.manager).update({ VehicleId: vehicleId }, { Costo: costo });
+    try {
+      const { postPurchaseJournal } = require('./accounting.service');
+      await postPurchaseJournal({ purchase: { ...saved, __queryRunner: queryRunner }, isCredit: Boolean(IsCredit) });
+    } catch (e) {
+      throw e;
+    }
+    await queryRunner.commitTransaction();
+    return saved;
+  } catch (e) {
+    await queryRunner.rollbackTransaction();
+    throw e;
+  } finally {
+    await queryRunner.release();
+  }
 }
 
 // additional helpers and payments
@@ -116,7 +136,8 @@ async function addPurchasePayment(purchaseId, { Fecha, Monto, Method, Nota, Nume
   if (!purchase) throw badRequest('Compra no existe');
   const amount = Number(Monto);
   if (!Number.isFinite(amount) || amount <= 0) throw badRequest('Monto invalido');
-  const d = Fecha ? new Date(Fecha) : new Date(); if (Number.isNaN(d.getTime())) throw badRequest('Fecha invalida');
+  const d = parseLocalDateTime(Fecha || new Date());
+  if (Number.isNaN(d.getTime())) throw badRequest('Fecha invalida');
   const receipt = NumeroRecibo ? String(NumeroRecibo).trim() : '';
   if (!receipt) throw badRequest('NumeroRecibo requerido');
   if (receipt.length > 120) throw badRequest('NumeroRecibo demasiado largo');
@@ -126,23 +147,35 @@ async function addPurchasePayment(purchaseId, { Fecha, Monto, Method, Nota, Nume
   const payRow = (await dataSource.query('SELECT "AccountId" FROM ac."SystemAccount" WHERE "Key"=$1', [payKey]))[0];
   if (!payRow) throw badRequest('Cuenta de pago no configurada');
 
-  await purchasePaymentRepo().save({
-    PurchaseId: purchaseId,
-    Fecha: d.toISOString(),
-    Monto: amount,
-    Method: methodKey,
-    Nota: Nota || null,
-    NumeroRecibo: receipt,
-  });
-  await postJournal({
-    Fecha: d.toISOString(),
-    Concepto: 'Pago de compra',
-    RefType: 'PURCHASE_PAYMENT', RefId: purchaseId,
-    lines: [
-      { AccountId: apAccountId, Debit: amount, Credit: 0, Nota: Nota || null },
-      { AccountId: payRow.AccountId, Debit: 0, Credit: amount, Nota: Nota || null },
-    ],
-  });
+  const queryRunner = dataSource.createQueryRunner();
+  await queryRunner.connect();
+  await queryRunner.startTransaction();
+  try {
+    await purchasePaymentRepo(queryRunner.manager).save({
+      PurchaseId: purchaseId,
+      Fecha: toLocalDateTime(d),
+      Monto: amount,
+      Method: payKey,
+      Nota: Nota || null,
+      NumeroRecibo: receipt,
+    });
+    await postJournal({
+      Fecha: toLocalDateTime(d),
+      Concepto: 'Pago de compra',
+      RefType: 'PURCHASE_PAYMENT', RefId: purchaseId,
+      lines: [
+        { AccountId: apAccountId, Debit: amount, Credit: 0, Nota: Nota || null },
+        { AccountId: payRow.AccountId, Debit: 0, Credit: amount, Nota: Nota || null },
+      ],
+      queryRunner,
+    });
+    await queryRunner.commitTransaction();
+  } catch (e) {
+    await queryRunner.rollbackTransaction();
+    throw e;
+  } finally {
+    await queryRunner.release();
+  }
   const balance = await getPurchaseBalance(purchaseId);
   return { ...balance, NumeroRecibo: receipt };
 }

@@ -1,9 +1,9 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 
 function useAuthHeader() {
   const token = localStorage.getItem('token');
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  return useMemo(() => (token ? { Authorization: `Bearer ${token}` } : {}), [token]);
 }
 
 const emptySale = {
@@ -63,9 +63,16 @@ const SalesPage = ({ onBack, onLogout }) => {
     return m;
   }, [clients]);
 
-  useEffect(() => { loadAll(); }, []);
+  const loadSales = useCallback(async () => {
+    try {
+      const res = await axios.get('/sales', { headers });
+      setSales(res.data || []);
+    } catch (e) {
+      setError('No se pudo cargar ventas');
+    }
+  }, [headers]);
 
-  async function loadAll() {
+  const loadAll = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
@@ -85,16 +92,9 @@ const SalesPage = ({ onBack, onLogout }) => {
     } finally {
       setLoading(false);
     }
-  }
+  }, [headers, loadSales]);
 
-  async function loadSales() {
-    try {
-      const res = await axios.get('/sales', { headers });
-      setSales(res.data || []);
-    } catch (e) {
-      setError('No se pudo cargar ventas');
-    }
-  }
+  useEffect(() => { loadAll(); }, [loadAll]);
 
   function onChange(e) {
     const { name, value } = e.target;

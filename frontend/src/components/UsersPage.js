@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 
 function useAuthHeader() {
   const t = localStorage.getItem('token');
-  return t ? { Authorization: `Bearer ${t}` } : {};
+  return useMemo(() => (t ? { Authorization: `Bearer ${t}` } : {}), [t]);
 }
 
 const auditInitial = { action: '', entity: '', userId: '', limit: 50, offset: 0 };
@@ -20,7 +20,7 @@ const UsersPage = ({ onBack, onLogout }) => {
   const [auditLoading, setAuditLoading] = useState(false);
   const [selected, setSelected] = useState(null);
 
-  async function loadUsers() {
+  const loadUsers = useCallback(async () => {
     setError('');
     try {
       const r = await axios.get('/users', { headers });
@@ -28,12 +28,7 @@ const UsersPage = ({ onBack, onLogout }) => {
     } catch (e) {
       setError('No se pudieron cargar usuarios (requiere Due\u00f1o)');
     }
-  }
-
-  useEffect(() => {
-    loadUsers();
-    loadAuditLogs();
-  }, []);
+  }, [headers]);
 
   function onChange(e) {
     const { name, value } = e.target;
@@ -52,7 +47,7 @@ const UsersPage = ({ onBack, onLogout }) => {
     }
   }
 
-  async function loadAuditLogs(custom) {
+  const loadAuditLogs = useCallback(async (custom) => {
     setAuditError('');
     setAuditLoading(true);
     try {
@@ -77,7 +72,12 @@ const UsersPage = ({ onBack, onLogout }) => {
     } finally {
       setAuditLoading(false);
     }
-  }
+  }, [auditFilters, headers, onLogout]);
+
+  useEffect(() => {
+    loadUsers();
+    loadAuditLogs();
+  }, [loadAuditLogs, loadUsers]);
 
   const onAuditInputChange = (e) => {
     const { name, value } = e.target;
