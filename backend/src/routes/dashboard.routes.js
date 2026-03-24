@@ -397,6 +397,113 @@ router.get('/segments', async (req, res) => {
   }
 });
 
+router.get('/sales-by-user', async (req, res) => {
+  try {
+    const params = [];
+    const joinParts = [];
+    if (req.query.from) {
+      params.push(req.query.from);
+      joinParts.push(`AND s."Fecha" >= $${params.length}`);
+    }
+    if (req.query.to) {
+      params.push(req.query.to);
+      joinParts.push(`AND s."Fecha" <= $${params.length}`);
+    }
+    const rows = await dataSource.query(`
+      SELECT
+        u."UserId" AS id,
+        COALESCE(u."Username", '') AS name,
+        COALESCE(r."Name", '') AS role,
+        COUNT(s."SaleId")::int AS count,
+        COALESCE(SUM(s."Precio"), 0) AS total
+      FROM ac."User" u
+      LEFT JOIN ac."Role" r ON r."RoleId" = u."RoleId"
+      LEFT JOIN ac."Sale" s
+        ON s."VendedorId" = u."UserId"
+        ${joinParts.join(' ')}
+      GROUP BY u."UserId", u."Username", r."Name"
+      ORDER BY count DESC, total DESC, name ASC
+    `, params);
+    res.json({ rows });
+  } catch (err) {
+    console.error('GET /dashboard/sales-by-user error:', err);
+    res.status(500).json({ message: 'Error interno' });
+  }
+});
+
+router.get('/profitability', async (req, res) => {
+  try {
+    const params = [];
+    const parts = ['1=1'];
+    if (req.query.from) {
+      params.push(req.query.from);
+      parts.push(`s."Fecha" >= $${params.length}`);
+    }
+    if (req.query.to) {
+      params.push(req.query.to);
+      parts.push(`s."Fecha" <= $${params.length}`);
+    }
+
+    const rows = await dataSource.query(`
+      SELECT
+        s."SaleId",
+        s."Fecha" AS "SaleDate",
+        s."Precio" AS "SalePrice",
+        v."VehicleId",
+        COALESCE(v."Marca", '') AS "Brand",
+        COALESCE(v."Modelo", '') AS "Model",
+        COALESCE(v."Placa", '') AS "Plate",
+        COALESCE(v."VIN", '') AS "VIN",
+        COALESCE(v."NumeroChasis", '') AS "NumeroChasis",
+        COALESCE(v."NumeroMotor", '') AS "NumeroMotor",
+        COALESCE(NULLIF(p."CostoTotal", 0), v."Costo", 0) AS "BaseCost",
+        COALESCE(exp."TotalExpenses", 0) AS "Expenses"
+      FROM ac."Sale" s
+      JOIN ac."Vehicle" v ON v."VehicleId" = s."VehicleId"
+      LEFT JOIN ac."Purchase" p ON p."VehicleId" = v."VehicleId"
+      LEFT JOIN (
+        SELECT e."VehicleId", COALESCE(SUM(e."Monto"), 0) AS "TotalExpenses"
+        FROM ac."Expense" e
+        GROUP BY e."VehicleId"
+      ) exp ON exp."VehicleId" = v."VehicleId"
+      WHERE ${parts.join(' AND ')}
+      ORDER BY s."Fecha" DESC, v."Marca" ASC, v."Modelo" ASC
+    `, params);
+
+    const mapped = rows.map((row) => {
+      const salePrice = Number(row.SalePrice || 0);
+      const baseCost = Number(row.BaseCost || 0);
+      const expenses = Number(row.Expenses || 0);
+      const profit = Number((salePrice - baseCost - expenses).toFixed(2));
+      const marginPct = salePrice > 0 ? Number((profit / salePrice).toFixed(4)) : null;
+      return {
+        saleId: row.SaleId,
+        saleDate: row.SaleDate,
+        vehicleId: row.VehicleId,
+        brand: row.Brand,
+        model: row.Model,
+        plate: row.Plate,
+        vin: row.VIN,
+        numeroChasis: row.NumeroChasis,
+        numeroMotor: row.NumeroMotor,
+        salePrice,
+        baseCost,
+        expenses,
+        profit,
+        marginPct,
+      };
+    });
+
+    const brands = Array.from(new Set(mapped.map((row) => row.brand).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+    const models = Array.from(new Set(mapped.map((row) => row.model).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+
+    res.json({ rows: mapped, brands, models });
+  } catch (err) {
+    console.error('GET /dashboard/profitability error:', err);
+    res.status(500).json({ message: 'Error interno' });
+  }
+});
+
 router.get('/inventory-status', async (req, res) => {
   try {
     const parts = ['1=1'];

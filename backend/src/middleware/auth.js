@@ -1,4 +1,5 @@
 const jwt = require('jsonwebtoken');
+const { findUserById } = require('../services/auth.service');
 
 const OWNER_ROLE = 'Due\u00f1o';
 const OWNER_ROLE_ALIASES = new Set([
@@ -16,13 +17,20 @@ function normalizeRole(role) {
   return value;
 }
 
-function authenticateJWT(req, res, next) {
+async function authenticateJWT(req, res, next) {
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
   if (!token) return res.status(401).json({ message: 'No autorizado' });
   try {
     const payload = jwt.verify(token, process.env.JWT_SECRET || 'your_jwt_secret_key');
-    req.user = payload; // { id, role }
+    const user = await findUserById(payload.id);
+    if (!user) return res.status(401).json({ message: 'No autorizado' });
+    if (user.IsActive === false) return res.status(403).json({ message: 'Usuario deshabilitado' });
+    req.user = {
+      id: user.UserId,
+      role: user.role?.Name || payload.role,
+      username: user.Username,
+    };
     next();
   } catch (err) {
     return res.status(401).json({ message: 'Token inv\u00e1lido' });

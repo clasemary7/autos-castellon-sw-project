@@ -39,6 +39,7 @@ function App() {
   const clearSession = useCallback((message = '') => {
     localStorage.removeItem('token');
     localStorage.removeItem('role');
+    localStorage.removeItem('username');
     delete axios.defaults.headers.common['Authorization'];
     setRole(null);
     setView('login');
@@ -53,6 +54,7 @@ function App() {
         try {
           const { data } = await axios.get('/me');
           setRole(data.role);
+          if (data.username) localStorage.setItem('username', data.username);
           setView('inventory');
           setSessionMessage('');
           setIsCheckingSession(false);
@@ -70,7 +72,11 @@ function App() {
       throw lastError || new Error('Session check failed');
     } catch (err) {
       console.error('Session check failed', err?.response?.status || err?.message);
-      clearSession(showMessageOnError ? 'Tu sesion expiro, inicia nuevamente.' : '');
+      const backendMessage = err?.response?.data?.message;
+      const nextMessage = backendMessage === 'Usuario deshabilitado'
+        ? backendMessage
+        : 'Tu sesión expiró, inicia nuevamente.';
+      clearSession(showMessageOnError ? nextMessage : '');
     } finally {
       setIsCheckingSession(false);
     }
@@ -87,9 +93,10 @@ function App() {
     verifySession(false);
   }, [verifySession]);
 
-  function handleLoginSuccess({ token }) {
+  function handleLoginSuccess({ token, username }) {
     if (token) {
       localStorage.setItem('token', token);
+      if (username) localStorage.setItem('username', username);
       axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
       verifySession(false);
     } else {
@@ -98,11 +105,11 @@ function App() {
   }
 
   function handleLogout() {
-    clearSession();
+    clearSession('Sesión cerrada exitosamente');
   }
 
   if (isCheckingSession) {
-    return <div className="loading-screen">Verificando sesion...</div>;
+    return <div className="loading-screen">Verificando sesión...</div>;
   }
 
   if (view === 'login') {

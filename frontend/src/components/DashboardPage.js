@@ -29,8 +29,14 @@ const DashboardPage = ({ onBack, onLogout }) => {
   const [insights, setInsights] = useState(null);
   const [trend, setTrend] = useState([]);
   const [segments, setSegments] = useState(null);
+  const [salesByUser, setSalesByUser] = useState([]);
+  const [salesUserFilter, setSalesUserFilter] = useState('');
+  const [salesUserError, setSalesUserError] = useState('');
+  const [profitability, setProfitability] = useState(null);
   const [inventoryStatus, setInventoryStatus] = useState([]);
   const [error, setError] = useState('');
+  const [profitabilityBrand, setProfitabilityBrand] = useState('');
+  const [profitabilityModel, setProfitabilityModel] = useState('');
   const [iaPred, setIaPred] = useState([]);
   const [iaRec, setIaRec] = useState('');
   const [iaLoading, setIaLoading] = useState(false);
@@ -171,6 +177,79 @@ const DashboardPage = ({ onBack, onLogout }) => {
   const saleTypeCards = segments?.saleTypes || [];
   const comparatives = insights?.comparatives || [];
   const recommendations = insights?.recommendations || [];
+  const filteredSalesByUser = useMemo(() => {
+    const term = salesUserFilter.trim().toLowerCase();
+    if (!term) return salesByUser;
+    return salesByUser.filter((row) => String(row.name || '').toLowerCase().includes(term));
+  }, [salesByUser, salesUserFilter]);
+
+  const profitabilityRows = useMemo(() => profitability?.rows || [], [profitability]);
+
+  const profitabilityBrandOptions = useMemo(() => profitability?.brands || [], [profitability]);
+
+  const profitabilityModelOptions = useMemo(() => {
+    const uniqueModels = new Set();
+    profitabilityRows.forEach((row) => {
+      if (profitabilityBrand && row.brand !== profitabilityBrand) return;
+      if (row.model) uniqueModels.add(row.model);
+    });
+    return Array.from(uniqueModels).sort((a, b) => a.localeCompare(b));
+  }, [profitabilityRows, profitabilityBrand]);
+
+  const filteredProfitabilityRows = useMemo(() => {
+    return profitabilityRows.filter((row) => {
+      if (profitabilityBrand && row.brand !== profitabilityBrand) return false;
+      if (profitabilityModel && row.model !== profitabilityModel) return false;
+      return true;
+    });
+  }, [profitabilityRows, profitabilityBrand, profitabilityModel]);
+
+  const profitabilitySummary = useMemo(() => {
+    const totals = filteredProfitabilityRows.reduce((acc, row) => {
+      acc.sales += Number(row.salePrice || 0);
+      acc.cost += Number(row.baseCost || 0);
+      acc.expenses += Number(row.expenses || 0);
+      acc.profit += Number(row.profit || 0);
+      return acc;
+    }, { sales: 0, cost: 0, expenses: 0, profit: 0 });
+    totals.count = filteredProfitabilityRows.length;
+    totals.marginPct = totals.sales > 0 ? totals.profit / totals.sales : null;
+    return totals;
+  }, [filteredProfitabilityRows]);
+
+  const profitabilityInsufficientData = useMemo(() => {
+    if (!profitabilityBrand && !profitabilityModel) return '';
+    if (filteredProfitabilityRows.length >= 2) return '';
+    return 'Hay datos insuficientes para calcular un margen.';
+  }, [filteredProfitabilityRows.length, profitabilityBrand, profitabilityModel]);
+
+  const topBrandsBySales = useMemo(() => {
+    const map = new Map();
+    filteredProfitabilityRows.forEach((row) => {
+      const key = row.brand || 'Sin marca';
+      const current = map.get(key) || { name: key, count: 0, total: 0 };
+      current.count += 1;
+      current.total += Number(row.salePrice || 0);
+      map.set(key, current);
+    });
+    return Array.from(map.values())
+      .sort((a, b) => (b.count - a.count) || (b.total - a.total) || a.name.localeCompare(b.name))
+      .slice(0, 5);
+  }, [filteredProfitabilityRows]);
+
+  const topModelsBySales = useMemo(() => {
+    const map = new Map();
+    filteredProfitabilityRows.forEach((row) => {
+      const key = row.model || 'Sin modelo';
+      const current = map.get(key) || { name: key, count: 0, total: 0 };
+      current.count += 1;
+      current.total += Number(row.salePrice || 0);
+      map.set(key, current);
+    });
+    return Array.from(map.values())
+      .sort((a, b) => (b.count - a.count) || (b.total - a.total) || a.name.localeCompare(b.name))
+      .slice(0, 5);
+  }, [filteredProfitabilityRows]);
 
   const load = useCallback(async () => {
     setError('');
@@ -178,17 +257,21 @@ const DashboardPage = ({ onBack, onLogout }) => {
       const params = {};
       if (from) params.from = from;
       if (to) params.to = to;
-      const [kpiRes, insightRes, trendRes, segmentRes, inventoryRes] = await Promise.all([
+      const [kpiRes, insightRes, trendRes, segmentRes, salesByUserRes, profitabilityRes, inventoryRes] = await Promise.all([
         axios.get('/dashboard/kpis', { headers, params }),
         axios.get('/dashboard/insights', { headers, params }),
         axios.get('/dashboard/trends', { headers, params }),
         axios.get('/dashboard/segments', { headers, params }),
+        axios.get('/dashboard/sales-by-user', { headers, params }),
+        axios.get('/dashboard/profitability', { headers, params }),
         axios.get('/dashboard/inventory-status', { headers, params }),
       ]);
       setKpis(kpiRes.data);
       setInsights(insightRes.data);
       setTrend(trendRes.data?.rows || []);
       setSegments(segmentRes.data || null);
+      setSalesByUser(salesByUserRes.data?.rows || []);
+      setProfitability(profitabilityRes.data || null);
       setInventoryStatus(inventoryRes.data?.items || []);
     } catch (e) {
       setError('No se pudieron cargar los datos del dashboard');
@@ -196,6 +279,31 @@ const DashboardPage = ({ onBack, onLogout }) => {
   }, [from, to, headers]);
 
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    const term = salesUserFilter.trim();
+    if (!term) {
+      setSalesUserError('');
+      return;
+    }
+    if (!filteredSalesByUser.length) {
+      setSalesUserError('El usuario ingresado no existe.');
+      return;
+    }
+    setSalesUserError('');
+  }, [salesUserFilter, filteredSalesByUser.length]);
+
+  useEffect(() => {
+    if (profitabilityBrand && !profitabilityBrandOptions.includes(profitabilityBrand)) {
+      setProfitabilityBrand('');
+    }
+  }, [profitabilityBrand, profitabilityBrandOptions]);
+
+  useEffect(() => {
+    if (profitabilityModel && !profitabilityModelOptions.includes(profitabilityModel)) {
+      setProfitabilityModel('');
+    }
+  }, [profitabilityModel, profitabilityModelOptions]);
 
   useEffect(() => {
     // Log para verificar que el estado se actualiza
@@ -478,6 +586,182 @@ const DashboardPage = ({ onBack, onLogout }) => {
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      <div style={{ marginTop:16, textAlign:'left' }}>
+        <h3 style={{ marginTop:0 }}>Vehículos vendidos por usuario</h3>
+        {salesUserError && <div style={{ color:'red', marginBottom:8 }}>{salesUserError}</div>}
+        <div style={{ display:'flex', gap:8, marginBottom:12, flexWrap:'wrap' }}>
+          <input
+            type="text"
+            className="input"
+            value={salesUserFilter}
+            onChange={(e) => setSalesUserFilter(e.target.value)}
+            placeholder="Buscar usuario"
+            list="dashboard-sales-users"
+          />
+          <datalist id="dashboard-sales-users">
+            {salesByUser.map((row) => (
+              <option key={row.id || row.name} value={row.name} />
+            ))}
+          </datalist>
+          {salesUserFilter && (
+            <button className="btn btn-secondary" onClick={() => setSalesUserFilter('')}>
+              Limpiar
+            </button>
+          )}
+        </div>
+        <div className="menu-item">
+          <table style={{ width:'100%', borderCollapse:'collapse' }}>
+            <thead>
+              <tr>
+                <th style={{ textAlign:'left', padding:'4px 8px' }}>Usuario</th>
+                <th style={{ textAlign:'left', padding:'4px 8px' }}>Rol</th>
+                <th style={{ textAlign:'right', padding:'4px 8px' }}>Vehículos vendidos</th>
+                <th style={{ textAlign:'right', padding:'4px 8px' }}>Ingresos</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredSalesByUser.length ? filteredSalesByUser.map((row) => (
+                <tr key={row.id || row.name}>
+                  <td style={{ padding:'4px 8px' }}>{row.name || 'Sin usuario'}</td>
+                  <td style={{ padding:'4px 8px' }}>{row.role || '-'}</td>
+                  <td style={{ padding:'4px 8px', textAlign:'right' }}>{Number(row.count || 0).toLocaleString()}</td>
+                  <td style={{ padding:'4px 8px', textAlign:'right' }}>{currencyFormatter(row.total)}</td>
+                </tr>
+              )) : (
+                <tr>
+                  <td colSpan={4} style={{ padding:'8px' }}>
+                    {salesUserFilter.trim() ? 'Sin coincidencias.' : 'No hay datos de ventas por usuario.'}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {(profitabilityRows.length > 0 || profitabilityBrandOptions.length > 0) && (
+        <div style={{ marginTop:16, textAlign:'left' }}>
+          <h3 style={{ marginTop:0 }}>Margen por vehículo vendido</h3>
+          {profitabilityInsufficientData && (
+            <div style={{ color:'red', marginBottom:8 }}>{profitabilityInsufficientData}</div>
+          )}
+          <div style={{ display:'flex', gap:8, marginBottom:12, flexWrap:'wrap' }}>
+            <select className="input" value={profitabilityBrand} onChange={e=>setProfitabilityBrand(e.target.value)}>
+              <option value="">Todas las marcas</option>
+              {profitabilityBrandOptions.map((brand) => (
+                <option key={brand} value={brand}>{brand}</option>
+              ))}
+            </select>
+            <select className="input" value={profitabilityModel} onChange={e=>setProfitabilityModel(e.target.value)}>
+              <option value="">Todos los modelos</option>
+              {profitabilityModelOptions.map((model) => (
+                <option key={model} value={model}>{model}</option>
+              ))}
+            </select>
+            {(profitabilityBrand || profitabilityModel) && (
+              <button className="btn btn-secondary" onClick={() => { setProfitabilityBrand(''); setProfitabilityModel(''); }}>
+                Limpiar filtros
+              </button>
+            )}
+          </div>
+
+          <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(180px, 1fr))', gap:12 }}>
+            <div className="menu-item"><strong>Vehículos vendidos</strong><div>{profitabilitySummary.count}</div></div>
+            <div className="menu-item"><strong>Ventas totales</strong><div>{currencyFormatter(profitabilitySummary.sales)}</div></div>
+            <div className="menu-item"><strong>Costo base</strong><div>{currencyFormatter(profitabilitySummary.cost)}</div></div>
+            <div className="menu-item"><strong>Gastos asociados</strong><div>{currencyFormatter(profitabilitySummary.expenses)}</div></div>
+            <div className="menu-item"><strong>Ganancia general</strong><div>{currencyFormatter(profitabilitySummary.profit)}</div></div>
+            <div className="menu-item"><strong>Margen general</strong><div>{profitabilityInsufficientData ? '-' : percentFormatter(profitabilitySummary.marginPct)}</div></div>
+          </div>
+
+          <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(260px, 1fr))', gap:16, marginTop:16 }}>
+            <div className="menu-item">
+              <strong style={{ display:'block', marginBottom:8 }}>Marcas más vendidas</strong>
+              {topBrandsBySales.length ? (
+                <table style={{ width:'100%', borderCollapse:'collapse' }}>
+                  <thead>
+                    <tr>
+                      <th style={{ textAlign:'left', padding:'4px 8px' }}>Marca</th>
+                      <th style={{ textAlign:'right', padding:'4px 8px' }}>Ventas</th>
+                      <th style={{ textAlign:'right', padding:'4px 8px' }}>Ingresos</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {topBrandsBySales.map((item) => (
+                      <tr key={item.name}>
+                        <td style={{ padding:'4px 8px' }}>{item.name}</td>
+                        <td style={{ padding:'4px 8px', textAlign:'right' }}>{item.count}</td>
+                        <td style={{ padding:'4px 8px', textAlign:'right' }}>{currencyFormatter(item.total)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : <div>No hay ventas para el filtro actual.</div>}
+            </div>
+            <div className="menu-item">
+              <strong style={{ display:'block', marginBottom:8 }}>Modelos más vendidos</strong>
+              {topModelsBySales.length ? (
+                <table style={{ width:'100%', borderCollapse:'collapse' }}>
+                  <thead>
+                    <tr>
+                      <th style={{ textAlign:'left', padding:'4px 8px' }}>Modelo</th>
+                      <th style={{ textAlign:'right', padding:'4px 8px' }}>Ventas</th>
+                      <th style={{ textAlign:'right', padding:'4px 8px' }}>Ingresos</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {topModelsBySales.map((item) => (
+                      <tr key={item.name}>
+                        <td style={{ padding:'4px 8px' }}>{item.name}</td>
+                        <td style={{ padding:'4px 8px', textAlign:'right' }}>{item.count}</td>
+                        <td style={{ padding:'4px 8px', textAlign:'right' }}>{currencyFormatter(item.total)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : <div>No hay ventas para el filtro actual.</div>}
+            </div>
+          </div>
+
+          <div className="menu-item" style={{ marginTop:16 }}>
+            <strong style={{ display:'block', marginBottom:8 }}>Detalle de rentabilidad por vehículo</strong>
+            {filteredProfitabilityRows.length ? (
+              <table style={{ width:'100%', borderCollapse:'collapse' }}>
+                <thead>
+                  <tr>
+                    <th style={{ textAlign:'left', padding:'4px 8px' }}>Fecha</th>
+                    <th style={{ textAlign:'left', padding:'4px 8px' }}>Vehículo</th>
+                    <th style={{ textAlign:'right', padding:'4px 8px' }}>Venta</th>
+                    <th style={{ textAlign:'right', padding:'4px 8px' }}>Costo</th>
+                    <th style={{ textAlign:'right', padding:'4px 8px' }}>Gastos</th>
+                    <th style={{ textAlign:'right', padding:'4px 8px' }}>Ganancia</th>
+                    <th style={{ textAlign:'right', padding:'4px 8px' }}>Margen</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredProfitabilityRows.map((row) => (
+                    <tr key={row.saleId}>
+                      <td style={{ padding:'4px 8px' }}>{String(row.saleDate || '').slice(0, 10)}</td>
+                      <td style={{ padding:'4px 8px' }}>
+                        <div>{[row.brand, row.model].filter(Boolean).join(' ') || 'Vehículo sin nombre'}</div>
+                        <div style={{ fontSize:12, color:'#666' }}>
+                          {[row.plate, row.numeroChasis || row.vin, row.numeroMotor].filter(Boolean).join(' | ')}
+                        </div>
+                      </td>
+                      <td style={{ padding:'4px 8px', textAlign:'right' }}>{currencyFormatter(row.salePrice)}</td>
+                      <td style={{ padding:'4px 8px', textAlign:'right' }}>{currencyFormatter(row.baseCost)}</td>
+                      <td style={{ padding:'4px 8px', textAlign:'right' }}>{currencyFormatter(row.expenses)}</td>
+                      <td style={{ padding:'4px 8px', textAlign:'right' }}>{currencyFormatter(row.profit)}</td>
+                      <td style={{ padding:'4px 8px', textAlign:'right' }}>{percentFormatter(row.marginPct)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : <div>No hay vehículos vendidos para el filtro actual.</div>}
           </div>
         </div>
       )}

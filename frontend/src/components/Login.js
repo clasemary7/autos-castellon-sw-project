@@ -6,44 +6,48 @@ const Login = ({ onSuccess, sessionError = '' }) => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
-  const [, setAttempts] = useState(0);      // intentos fallidos
-  const [isBlocked, setIsBlocked] = useState(false); // cuenta bloqueada
+  const [, setAttempts] = useState(0);
+  const [isBlocked, setIsBlocked] = useState(false);
+  const [allowUsernameEdit, setAllowUsernameEdit] = useState(false);
+  const [allowPasswordEdit, setAllowPasswordEdit] = useState(false);
 
   const MAX_ATTEMPTS = 3;
 
   const handleLogin = async (e) => {
     e.preventDefault();
-
-    // Si ya está bloqueado, no hace nada
     if (isBlocked) return;
 
     try {
       const response = await axios.post('/login', { username, password });
-      const { token, role } = response.data;
+      const { token, role, username: loggedUsername } = response.data;
 
       localStorage.setItem('token', token);
       localStorage.setItem('role', role);
-      axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
-      console.log('Login successful:', response.data);
+      localStorage.setItem('username', loggedUsername || username);
+      axios.defaults.headers.common.Authorization = `Bearer ${token}`;
 
-      // reset de errores e intentos al autenticar correctamente
       setError('');
       setAttempts(0);
       setIsBlocked(false);
 
-      if (typeof onSuccess === 'function') onSuccess({ token, role });
+      if (typeof onSuccess === 'function') {
+        onSuccess({ token, role, username: loggedUsername || username });
+      }
     } catch (err) {
+      const backendMessage = err.response?.data?.message;
+      if (backendMessage === 'Usuario deshabilitado') {
+        setError(backendMessage);
+        return;
+      }
       setAttempts((prev) => {
         const newAttempts = prev + 1;
-
         if (newAttempts >= MAX_ATTEMPTS) {
           setIsBlocked(true);
           setError('Usuario bloqueado por demasiados intentos fallidos.');
         } else {
           const restantes = MAX_ATTEMPTS - newAttempts;
-          setError(`Credenciales inválidas. Intentos restantes: ${restantes}`);
+          setError(`Credenciales invalidas. Intentos restantes: ${restantes}`);
         }
-
         return newAttempts;
       });
     }
@@ -54,24 +58,44 @@ const Login = ({ onSuccess, sessionError = '' }) => {
       <div className="left-section">
         <div className="circle"></div>
         <h1 className="welcome-text">BIENVENIDO</h1>
-        <h2 className="company-name">AUTOS CASTELLÓN</h2>
+        <h2 className="company-name">AUTOS CASTELLON</h2>
       </div>
       <div className="right-section">
-        <form onSubmit={handleLogin} aria-label="Login form" autoComplete="off">
+        <form onSubmit={handleLogin} aria-label="Login form" autoComplete="off" data-form-type="other">
+          <input
+            type="text"
+            name="fake_username"
+            autoComplete="username"
+            tabIndex={-1}
+            aria-hidden="true"
+            style={{ display: 'none' }}
+          />
+          <input
+            type="password"
+            name="fake_password"
+            autoComplete="current-password"
+            tabIndex={-1}
+            aria-hidden="true"
+            style={{ display: 'none' }}
+          />
           <div className="input-group">
             <span className="icon" aria-hidden="true">👤</span>
             <input
               type="text"
-              name="login_user"
+              name="no_fill_user"
               placeholder="USUARIO"
               className="input"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
+              onFocus={() => setAllowUsernameEdit(true)}
+              onMouseDown={() => setAllowUsernameEdit(true)}
               aria-label="Username"
               autoComplete="off"
               autoCorrect="off"
               autoCapitalize="none"
               spellCheck={false}
+              readOnly={!allowUsernameEdit}
+              data-form-type="other"
               data-lpignore="true"
               data-1p-ignore="true"
               disabled={isBlocked}
@@ -81,13 +105,17 @@ const Login = ({ onSuccess, sessionError = '' }) => {
             <span className="icon" aria-hidden="true">🔒</span>
             <input
               type={showPassword ? 'text' : 'password'}
-              name="login_password"
-              placeholder="CONTRASEÑA"
+              name="no_fill_password"
+              placeholder="CONTRASENA"
               className="input"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              onFocus={() => setAllowPasswordEdit(true)}
+              onMouseDown={() => setAllowPasswordEdit(true)}
               aria-label="Password"
               autoComplete="new-password"
+              readOnly={!allowPasswordEdit}
+              data-form-type="other"
               data-lpignore="true"
               data-1p-ignore="true"
               disabled={isBlocked}

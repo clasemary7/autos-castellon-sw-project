@@ -13,9 +13,11 @@ async function findUserById(id) {
 
 async function validateCredentials(username, password) {
   const user = await findUserByUsername(username);
-  if (!user || user.IsActive === false) return null;
+  if (!user) return { user: null, reason: 'invalid' };
   const ok = await bcrypt.compare(password, user.PasswordHash);
-  return ok ? user : null;
+  if (!ok) return { user: null, reason: 'invalid' };
+  if (user.IsActive === false) return { user: null, reason: 'disabled' };
+  return { user, reason: null };
 }
 
 module.exports = {

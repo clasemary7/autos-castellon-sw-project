@@ -23,12 +23,19 @@ const FinancialReportsPage = ({ onBack, onLogout }) => {
   const [at, setAt] = useState(new Date().toISOString().slice(0,10));
   const [isr, setIsr] = useState(null);
   const [bs, setBs] = useState(null);
-  const [tbAt, setTbAt] = useState(new Date().toISOString().slice(0,10));
+  const [tbAt, setTbAt] = useState('');
+  const [tbDates, setTbDates] = useState([]);
   const [tb, setTb] = useState(null);
+  const [rotationPeriods, setRotationPeriods] = useState([]);
+  const [rotationFromPeriod, setRotationFromPeriod] = useState('');
+  const [rotationToPeriod, setRotationToPeriod] = useState('');
+  const [rotationData, setRotationData] = useState(null);
   const [clientId, setClientId] = useState('');
   const [sellerId, setSellerId] = useState('');
   const [filters, setFilters] = useState({ clients: [], sellers: [] });
   const [error, setError] = useState('');
+  const [tbError, setTbError] = useState('');
+  const [rotationError, setRotationError] = useState('');
   const [tbDetail, setTbDetail] = useState({ code: '', rows: [] });
   const formatCurrency = (value) => `C$ ${Number(value || 0).toLocaleString()}`;
   const formatPercent = (value) => (value == null ? '-' : `${(value * 100).toFixed(1)}%`);
@@ -38,6 +45,24 @@ const FinancialReportsPage = ({ onBack, onLogout }) => {
     { key: 'expenses', title: 'Gastos Operativos', buckets: ['operational', 'administrative', 'sales', 'other'] },
     { key: 'expenses', title: 'Impuestos', buckets: ['taxes'] },
   ];
+
+  function isValidIsoDate(value) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return false;
+    const date = new Date(`${value}T00:00:00`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  }
+
+  function validateTrialBalanceDate() {
+    if (!tbAt || !isValidIsoDate(tbAt)) {
+      setTbError('La fecha es inválida.');
+      return false;
+    }
+    if (tbDates.length && !tbDates.includes(tbAt)) {
+      setTbError('La fecha es inválida.');
+      return false;
+    }
+    return true;
+  }
 
   useEffect(() => {
     async function loadFilters() {
@@ -52,6 +77,40 @@ const FinancialReportsPage = ({ onBack, onLogout }) => {
       }
     }
     loadFilters();
+  }, [headers]);
+
+  useEffect(() => {
+    async function loadRotationPeriods() {
+      try {
+        const res = await axios.get('/reports/inventory-rotation-periods', { headers });
+        const periods = Array.isArray(res.data) ? res.data : [];
+        setRotationPeriods(periods);
+        const first = periods[0]?.value || '';
+        setRotationFromPeriod((current) => (current && periods.some((item) => item.value === current) ? current : first));
+        setRotationToPeriod((current) => (current && periods.some((item) => item.value === current) ? current : first));
+      } catch (e) {
+        setRotationPeriods([]);
+        setRotationFromPeriod('');
+        setRotationToPeriod('');
+      }
+    }
+    loadRotationPeriods();
+  }, [headers]);
+
+  useEffect(() => {
+    async function loadTrialBalanceDates() {
+      try {
+        const res = await axios.get('/reports/trial-balance-dates', { headers });
+        const dates = Array.isArray(res.data) ? res.data : [];
+        setTbDates(dates);
+        setTbAt((current) => (current && dates.includes(current) ? current : (dates[0] || '')));
+      } catch (e) {
+        setTbDates([]);
+        setTbAt('');
+        setTbError('');
+      }
+    }
+    loadTrialBalanceDates();
   }, [headers]);
 
   const incomeChartData = useMemo(() => {
@@ -117,14 +176,54 @@ const FinancialReportsPage = ({ onBack, onLogout }) => {
     }catch(e){setError('No se pudo exportar ER XLSX');}}
   async function exportBSPdf(){ try{ const r=await axios.get('/reports/balance-sheet/pdf',{headers,params:{at},responseType:'blob'}); const blob=new Blob([r.data],{type:'application/pdf'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='balance-general.pdf'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);}catch(e){setError('No se pudo exportar BG PDF');}}
   async function exportBSXlsx(){ try{ const r=await axios.get('/reports/balance-sheet/xlsx',{headers,params:{at},responseType:'blob'}); const blob=new Blob([r.data],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='balance-general.xlsx'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);}catch(e){setError('No se pudo exportar BG XLSX');}}
-  async function loadTB(){ try{ const r=await axios.get('/reports/trial-balance',{headers,params:{at:tbAt}}); setTb(r.data); }catch(e){ setError('No se pudo cargar balanza'); } }
-  async function exportTBPdf(){ try{ const r=await axios.get('/reports/trial-balance/pdf',{headers,params:{at:tbAt},responseType:'blob'}); const blob=new Blob([r.data],{type:'application/pdf'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='balanza-comprobacion.pdf'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);}catch(e){ setError('No se pudo exportar balanza PDF'); } }
-  async function exportTBXlsx(){ try{ const r=await axios.get('/reports/trial-balance/xlsx',{headers,params:{at:tbAt},responseType:'blob'}); const blob=new Blob([r.data],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='balanza-comprobacion.xlsx'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);}catch(e){ setError('No se pudo exportar balanza XLSX'); } }
+  async function loadTB(){
+    if (!validateTrialBalanceDate()) return;
+    setTbError('');
+    setError('');
+    try{ const r=await axios.get('/reports/trial-balance',{headers,params:{at:tbAt}}); setTb(r.data); }catch(e){ setError('No se pudo cargar balanza'); }
+  }
+  async function exportTBPdf(){
+    if (!validateTrialBalanceDate()) return;
+    setTbError('');
+    setError('');
+    try{ const r=await axios.get('/reports/trial-balance/pdf',{headers,params:{at:tbAt},responseType:'blob'}); const blob=new Blob([r.data],{type:'application/pdf'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='balanza-comprobacion.pdf'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);}catch(e){ setError('No se pudo exportar balanza PDF'); } }
+  async function exportTBXlsx(){
+    if (!validateTrialBalanceDate()) return;
+    setTbError('');
+    setError('');
+    try{ const r=await axios.get('/reports/trial-balance/xlsx',{headers,params:{at:tbAt},responseType:'blob'}); const blob=new Blob([r.data],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='balanza-comprobacion.xlsx'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);}catch(e){ setError('No se pudo exportar balanza XLSX'); } }
   async function loadTBDetail(code){
     try{
       const r = await axios.get(`/reports/trial-balance/${encodeURIComponent(code)}/entries`, { headers, params:{ to: tbAt } });
       setTbDetail({ code, rows: r.data || [] });
     }catch(e){ setError('No se pudo cargar detalle de la cuenta'); }
+  }
+  async function loadRotation() {
+    if (!rotationFromPeriod || !rotationToPeriod) {
+      setRotationError('Seleccione un período válido.');
+      return;
+    }
+    if (rotationFromPeriod > rotationToPeriod) {
+      setRotationError('El período inicial no puede ser mayor al período final.');
+      return;
+    }
+    setRotationError('');
+    try {
+      const r = await axios.get('/reports/inventory-rotation', {
+        headers,
+        params: { fromPeriod: rotationFromPeriod, toPeriod: rotationToPeriod },
+      });
+      if (Number(r.data?.vehiclesSold || 0) <= 0) {
+        setRotationData(null);
+        setRotationError('El período seleccionado no pudo ser calculado por falta de ventas.');
+        return;
+      }
+      setRotationError('');
+      setRotationData(r.data);
+    } catch (e) {
+      setRotationData(null);
+      setRotationError(e?.response?.data?.message || 'No se pudo calcular la rotación de inventario.');
+    }
   }
 
   return (
@@ -328,14 +427,75 @@ const FinancialReportsPage = ({ onBack, onLogout }) => {
             </div>
           )}
         </div>
+        <div style={{ gridColumn:'1 / -1' }}>
+          <h3>Rotación de inventario por períodos</h3>
+          {rotationError && <div style={{ color:'red', marginBottom:8 }}>{rotationError}</div>}
+          <div style={{ display:'flex', gap:8, marginBottom:8, flexWrap:'wrap' }}>
+            <select className="input" value={rotationFromPeriod} onChange={e=>setRotationFromPeriod(e.target.value)} disabled={!rotationPeriods.length}>
+              <option value="">{rotationPeriods.length ? 'Período inicial' : 'Sin períodos'}</option>
+              {rotationPeriods.map((period) => (
+                <option key={`from-${period.value}`} value={period.value}>{period.label}</option>
+              ))}
+            </select>
+            <select className="input" value={rotationToPeriod} onChange={e=>setRotationToPeriod(e.target.value)} disabled={!rotationPeriods.length}>
+              <option value="">{rotationPeriods.length ? 'Período final' : 'Sin períodos'}</option>
+              {rotationPeriods.map((period) => (
+                <option key={`to-${period.value}`} value={period.value}>{period.label}</option>
+              ))}
+            </select>
+            <button className="btn" onClick={loadRotation} disabled={!rotationPeriods.length || !rotationFromPeriod || !rotationToPeriod}>
+              Calcular
+            </button>
+          </div>
+          {!rotationPeriods.length && (
+            <div style={{ marginBottom: 8, color: '#666' }}>
+              No hay períodos con movimientos para calcular la rotación.
+            </div>
+          )}
+          {rotationData && (
+            <div className="table-wrap">
+              <table className="table">
+                <tbody>
+                  <tr><td>Período</td><td className="text-right">{rotationData.fromPeriod} a {rotationData.toPeriod}</td></tr>
+                  <tr><td>Vehículos vendidos</td><td className="text-right">{Number(rotationData.vehiclesSold || 0).toLocaleString()}</td></tr>
+                  <tr><td>Inventario inicial</td><td className="text-right">{Number(rotationData.openingInventory || 0).toLocaleString()}</td></tr>
+                  <tr><td>Inventario final</td><td className="text-right">{Number(rotationData.closingInventory || 0).toLocaleString()}</td></tr>
+                  <tr><td>Inventario promedio</td><td className="text-right">{Number(rotationData.averageInventory || 0).toLocaleString()}</td></tr>
+                  <tr><td>Rotación del período</td><td className="text-right">{rotationData.turnoverRatio == null ? '-' : `${rotationData.turnoverRatio.toFixed(2)} veces`}</td></tr>
+                  <tr><td>Prom. días en inventario</td><td className="text-right">{rotationData.avgDaysInInventory ? rotationData.avgDaysInInventory.toFixed(1) : '-'}</td></tr>
+                  <tr><td>Rotación anualizada</td><td className="text-right">{rotationData.annualizedRotation == null ? '-' : `${rotationData.annualizedRotation.toFixed(2)} veces/año`}</td></tr>
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
         <div>
           <h3>Balanza de comprobacion</h3>
+          {tbError && <div style={{ color:'red', marginBottom:8 }}>{tbError}</div>}
           <div style={{ display:'flex', gap:8, marginBottom:8, flexWrap:'wrap' }}>
-            <input type="date" className="input" value={tbAt} onChange={e=>setTbAt(e.target.value)} />
-            <button className="btn" onClick={loadTB}>Calcular</button>
-            <button className="btn" onClick={exportTBPdf}>PDF</button>
-            <button className="btn" onClick={exportTBXlsx}>Excel</button>
+            <input
+              type="text"
+              className="input"
+              value={tbAt}
+              onChange={e=>{ setTbAt(e.target.value); setTbError(''); }}
+              list="trial-balance-dates"
+              placeholder={tbDates.length ? 'YYYY-MM-DD' : 'Sin movimientos'}
+              disabled={!tbDates.length}
+            />
+            <datalist id="trial-balance-dates">
+              {tbDates.map((date) => (
+                <option key={date} value={date} />
+              ))}
+            </datalist>
+            <button className="btn" onClick={loadTB} disabled={!tbAt}>Calcular</button>
+            <button className="btn" onClick={exportTBPdf} disabled={!tbAt}>PDF</button>
+            <button className="btn" onClick={exportTBXlsx} disabled={!tbAt}>Excel</button>
           </div>
+          {!tbDates.length && (
+            <div style={{ marginBottom: 8, color: '#666' }}>
+              No hay fechas con movimientos contables para la balanza.
+            </div>
+          )}
           {tb && (
             <div className="table-wrap">
               <table className="table">

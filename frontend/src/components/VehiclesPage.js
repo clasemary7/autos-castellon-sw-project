@@ -27,6 +27,7 @@ const VehiclesPage = () => {
   const [statuses, setStatuses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
   const [form, setForm] = useState(emptyVehicle);
   const [editingId, setEditingId] = useState(null);
   const [errors, setErrors] = useState({});
@@ -120,6 +121,8 @@ const VehiclesPage = () => {
     setErrors(ve);
     if (Object.keys(ve).length) return;
     if (!editingId) return;
+    setError('');
+    setSuccess('');
     try {
       const payload = {
         ...form,
@@ -130,6 +133,7 @@ const VehiclesPage = () => {
       await axios.put(`/vehicles/${editingId}`, payload, { headers });
       setForm(emptyVehicle);
       setEditingId(null);
+      setSuccess('La edición del vehículo fue realizada exitosamente.');
       await load();
     } catch (e) {
       setError('No se pudo guardar el vehiculo');
@@ -190,6 +194,7 @@ const VehiclesPage = () => {
   }
 
   function onEdit(v) {
+    setSuccess('');
     setEditingId(v.VehicleId);
     setForm({
       VIN: v.VIN || '',
@@ -209,6 +214,7 @@ const VehiclesPage = () => {
   }
 
   async function onDelete(id) {
+    setSuccess('');
     if (!window.confirm('¿Eliminar vehiculo?')) return;
     try {
       await axios.delete(`/vehicles/${id}`, { headers });
@@ -224,6 +230,7 @@ const VehiclesPage = () => {
         <h2 style={{ margin: 0 }}>Inventario de Vehiculos</h2>
       </div>
       {error && <div style={{ color: 'red' }}>{error}</div>}
+      {success && <div style={{ color: 'green' }}>{success}</div>}
       {loading ? (
         <div>Cargando...</div>
       ) : (
@@ -432,7 +439,7 @@ const VehiclesPage = () => {
                 {editingId ? (
                   <>
                     <button className="btn primary" type="submit">Guardar</button>
-                    <button className="btn" type="button" onClick={() => { setEditingId(null); setForm(emptyVehicle); setError(''); }} style={{ marginLeft: 8 }}>Cancelar</button>
+                    <button className="btn" type="button" onClick={() => { setEditingId(null); setForm(emptyVehicle); setError(''); setSuccess(''); }} style={{ marginLeft: 8 }}>Cancelar</button>
                   </>
                 ) : null}
               </div>

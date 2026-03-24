@@ -55,6 +55,25 @@ function toIsoDay(value) {
   return d.toISOString().slice(0, 10);
 }
 
+function parsePeriodRange(fromPeriod, toPeriod) {
+  const periodPattern = /^\d{4}-\d{2}$/;
+  const startPeriod = periodPattern.test(fromPeriod || '') ? fromPeriod : null;
+  const endPeriod = periodPattern.test(toPeriod || '') ? toPeriod : startPeriod;
+  if (!startPeriod || !endPeriod || startPeriod > endPeriod) return null;
+  const [fromYear, fromMonth] = startPeriod.split('-').map(Number);
+  const [toYear, toMonth] = endPeriod.split('-').map(Number);
+  const from = `${startPeriod}-01`;
+  const toDate = new Date(Date.UTC(toYear, toMonth, 0));
+  const to = toDate.toISOString().slice(0, 10);
+  return {
+    from,
+    to,
+    fromPeriod: startPeriod,
+    toPeriod: endPeriod,
+    months: ((toYear - fromYear) * 12) + (toMonth - fromMonth) + 1,
+  };
+}
+
 function previousRange(from, to) {
   const start = toIsoDay(from);
   const end = toIsoDay(to);
@@ -273,6 +292,28 @@ async function trialBalance(atDate) {
   return { at, rows: mapped, totals };
 }
 
+async function trialBalanceDates() {
+  const rows = await dataSource.query(`
+    SELECT j."Fecha"
+    FROM ac."JournalEntry" j
+    WHERE j."Fecha" IS NOT NULL
+  `);
+  const uniqueDates = Array.from(new Set(
+    rows
+      .map((row) => {
+        const raw = row.Fecha;
+        if (!raw) return null;
+        if (raw instanceof Date) return raw.toISOString().slice(0, 10);
+        const value = String(raw);
+        if (/^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10);
+        const parsed = new Date(value);
+        return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString().slice(0, 10);
+      })
+      .filter(Boolean)
+  ));
+  return uniqueDates.sort((a, b) => b.localeCompare(a));
+}
+
 async function trialBalanceEntries({ code, from, to }) {
   if (!code || typeof code !== 'string') return [];
   const vals = [code];
@@ -289,6 +330,104 @@ async function trialBalanceEntries({ code, from, to }) {
     WHERE ${where}
     ORDER BY j."Fecha" DESC, j."JournalId" DESC`;
   return dataSource.query(sql, vals);
+}
+
+async function inventoryRotationPeriods() {
+  const rows = await dataSource.query(`
+    SELECT DISTINCT TO_CHAR(date_trunc('month', m."Fecha"), 'YYYY-MM') AS period
+    FROM (
+      SELECT v."FechaIngreso" AS "Fecha"
+      FROM ac."Vehicle" v
+      WHERE v."FechaIngreso" IS NOT NULL
+      UNION
+      SELECT s."Fecha" AS "Fecha"
+      FROM ac."Sale" s
+      WHERE s."Fecha" IS NOT NULL
+    ) m
+    ORDER BY period DESC
+  `);
+  const formatter = new Intl.DateTimeFormat('es', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return rows
+    .map((row) => row.period)
+    .filter(Boolean)
+    .map((period) => {
+      const date = new Date(`${period}-01T00:00:00Z`);
+      const label = formatter.format(date);
+      return {
+        value: period,
+        label: label.charAt(0).toUpperCase() + label.slice(1),
+      };
+    });
+}
+
+async function inventoryRotationByPeriod({ fromPeriod, toPeriod }) {
+  const range = parsePeriodRange(fromPeriod, toPeriod);
+  if (!range) {
+    const err = new Error('Periodo inválido');
+    err.status = 400;
+    throw err;
+  }
+
+  const soldParams = [range.from, range.to];
+  const soldRows = await dataSource.query(`
+    SELECT COUNT(*)::int AS cnt
+    FROM ac."Sale" s
+    WHERE s."Fecha" >= $1 AND s."Fecha" <= $2
+  `, soldParams);
+
+  const daysRows = await dataSource.query(`
+    SELECT AVG(GREATEST((s."Fecha"::date - v."FechaIngreso"::date), 0)) AS avgdays
+    FROM ac."Sale" s
+    JOIN ac."Vehicle" v ON v."VehicleId" = s."VehicleId"
+    WHERE s."Fecha" >= $1 AND s."Fecha" <= $2
+  `, soldParams);
+
+  const openingRows = await dataSource.query(`
+    SELECT COUNT(*)::int AS cnt
+    FROM ac."Vehicle" v
+    WHERE v."FechaIngreso" < $1
+      AND NOT EXISTS (
+        SELECT 1
+        FROM ac."Sale" s
+        WHERE s."VehicleId" = v."VehicleId"
+          AND s."Fecha" < $1
+      )
+  `, [range.from]);
+
+  const closingRows = await dataSource.query(`
+    SELECT COUNT(*)::int AS cnt
+    FROM ac."Vehicle" v
+    WHERE v."FechaIngreso" <= $1
+      AND NOT EXISTS (
+        SELECT 1
+        FROM ac."Sale" s
+        WHERE s."VehicleId" = v."VehicleId"
+          AND s."Fecha" <= $1
+      )
+  `, [range.to]);
+
+  const vehiclesSold = Number(soldRows[0]?.cnt || 0);
+  const avgDaysInInventory = Number(daysRows[0]?.avgdays || 0);
+  const openingInventory = Number(openingRows[0]?.cnt || 0);
+  const closingInventory = Number(closingRows[0]?.cnt || 0);
+  const averageInventory = Number((((openingInventory + closingInventory) / 2) || 0).toFixed(2));
+  const turnoverRatio = averageInventory > 0 ? Number((vehiclesSold / averageInventory).toFixed(2)) : null;
+  const annualizedRotation = avgDaysInInventory > 0 ? Number((365 / avgDaysInInventory).toFixed(2)) : null;
+
+  return {
+    fromPeriod: range.fromPeriod,
+    toPeriod: range.toPeriod,
+    from: range.from,
+    to: range.to,
+    months: range.months,
+    vehiclesSold,
+    openingInventory,
+    closingInventory,
+    averageInventory,
+    turnoverRatio,
+    avgDaysInInventory,
+    annualizedRotation,
+  };
 }
 
 async function incomeFromGL({ from, to, clientId, sellerId } = {}) {
@@ -848,6 +987,29 @@ router.get('/filters', async (_req, res) => {
   }
 });
 
+router.get('/inventory-rotation-periods', async (_req, res) => {
+  try {
+    const periods = await inventoryRotationPeriods();
+    res.json(periods);
+  } catch (err) {
+    console.error('GET /reports/inventory-rotation-periods error:', err);
+    res.status(500).json({ message: 'Error interno' });
+  }
+});
+
+router.get('/inventory-rotation', async (req, res) => {
+  try {
+    const data = await inventoryRotationByPeriod({
+      fromPeriod: req.query.fromPeriod,
+      toPeriod: req.query.toPeriod,
+    });
+    res.json(data);
+  } catch (err) {
+    console.error('GET /reports/inventory-rotation error:', err);
+    res.status(err.status || 500).json({ message: err.status === 400 ? err.message : 'Error interno' });
+  }
+});
+
 // Balance General desde Mayor (GL)
 router.get('/balance-sheet/gl', async (req, res) => {
   try {
@@ -868,6 +1030,16 @@ router.get('/trial-balance', async (req, res) => {
     res.json(data);
   } catch (err) {
     console.error('GET /reports/trial-balance error:', err);
+    res.status(500).json({ message: 'Error interno' });
+  }
+});
+
+router.get('/trial-balance-dates', async (_req, res) => {
+  try {
+    const dates = await trialBalanceDates();
+    res.json(dates);
+  } catch (err) {
+    console.error('GET /reports/trial-balance-dates error:', err);
     res.status(500).json({ message: 'Error interno' });
   }
 });
