@@ -314,7 +314,7 @@ const DashboardPage = ({ onBack, onLogout }) => {
     if (!kpis) { setError('Primero carga los KPIs para enviar a IA'); return; }
     setIaLoading(true); setError('');
     try {
-      const iaBase = process.env.REACT_APP_IA_BASE || 'http://127.0.0.1:5000';
+      const iaBase = process.env.REACT_APP_IA_BASE || process.env.REACT_APP_API_URL || '';
       const predRes = await axios.post(`${iaBase}/regression/train_and_predict`, { n_months: 6 });
       let predictions = Array.isArray(predRes.data?.predictions) ? predRes.data.predictions : [];
       if (!predictions.length && typeof predRes.data === 'string') {
