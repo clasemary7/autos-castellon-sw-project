@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 
 const Login = ({ onSuccess, sessionError = '' }) => {
@@ -13,17 +13,30 @@ const Login = ({ onSuccess, sessionError = '' }) => {
 
   const MAX_ATTEMPTS = 3;
 
+  useEffect(() => {
+    delete axios.defaults.headers.common.Authorization;
+  }, []);
+
   const handleLogin = async (e) => {
     e.preventDefault();
     if (isBlocked) return;
+    const cleanedUsername = username.trim();
+    if (!cleanedUsername || !password) {
+      localStorage.removeItem('token');
+      localStorage.removeItem('role');
+      localStorage.removeItem('username');
+      delete axios.defaults.headers.common.Authorization;
+      setError('Ingrese usuario y contraseña.');
+      return;
+    }
 
     try {
-      const response = await axios.post('/login', { username, password });
+      const response = await axios.post('/login', { username: cleanedUsername, password });
       const { token, role, username: loggedUsername } = response.data;
 
       localStorage.setItem('token', token);
       localStorage.setItem('role', role);
-      localStorage.setItem('username', loggedUsername || username);
+      localStorage.setItem('username', loggedUsername || cleanedUsername);
       axios.defaults.headers.common.Authorization = `Bearer ${token}`;
 
       setError('');
@@ -31,9 +44,13 @@ const Login = ({ onSuccess, sessionError = '' }) => {
       setIsBlocked(false);
 
       if (typeof onSuccess === 'function') {
-        onSuccess({ token, role, username: loggedUsername || username });
+        onSuccess({ token, role, username: loggedUsername || cleanedUsername });
       }
     } catch (err) {
+      localStorage.removeItem('token');
+      localStorage.removeItem('role');
+      localStorage.removeItem('username');
+      delete axios.defaults.headers.common.Authorization;
       const backendMessage = err.response?.data?.message;
       if (backendMessage === 'Usuario deshabilitado') {
         setError(backendMessage);
