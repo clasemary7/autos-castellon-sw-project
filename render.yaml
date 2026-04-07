@@ -1,0 +1,45 @@
+databases:
+  - name: autos-castellon-db
+    databaseName: autoscastellon
+    user: autos_user
+
+services:
+  - type: web
+    name: autos-castellon-app
+    env: node
+    rootDir: .
+    buildCommand: npm run render-build
+    preDeployCommand: npm run render-migrate
+    startCommand: npm run render-start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 20
+      - key: JWT_SECRET
+        generateValue: true
+      - key: PG_HOST
+        fromDatabase:
+          name: autos-castellon-db
+          property: host
+      - key: PG_PORT
+        fromDatabase:
+          name: autos-castellon-db
+          property: port
+      - key: PG_USER
+        fromDatabase:
+          name: autos-castellon-db
+          property: user
+      - key: PG_PASSWORD
+        fromDatabase:
+          name: autos-castellon-db
+          property: password
+      - key: PG_DATABASE
+        fromDatabase:
+          name: autos-castellon-db
+          property: database
+      - key: PG_SSL
+        value: "true"
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: REACT_APP_IA_BASE
+        sync: false

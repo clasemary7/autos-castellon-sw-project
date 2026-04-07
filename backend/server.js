@@ -1,4 +1,6 @@
 ﻿require('dotenv').config();
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const jwt = require('jsonwebtoken');
@@ -20,6 +22,25 @@ const auditRoutes = require('./src/routes/audit.routes');
 
 const app = express();
 const PORT = process.env.PORT || 5000; // Allow Render/host to inject port, fallback for local dev
+const frontendBuildPath = path.resolve(__dirname, '..', 'frontend', 'build');
+const frontendIndexPath = path.join(frontendBuildPath, 'index.html');
+const hasFrontendBuild = fs.existsSync(frontendIndexPath);
+const apiPrefixes = [
+  '/health',
+  '/login',
+  '/me',
+  '/vehicles',
+  '/expenses',
+  '/catalogs',
+  '/users',
+  '/purchases',
+  '/sales',
+  '/clients',
+  '/audit-log',
+  '/reports',
+  '/dashboard',
+  '/journal',
+];
 
 let JWT_SECRET;
 try {
@@ -29,7 +50,19 @@ try {
   process.exit(1);
 }
 
-const allowedOrigins = parseAllowedOrigins(process.env.CORS_ALLOWED_ORIGINS, 'http://localhost:3000');
+const allowedOrigins = Array.from(
+  new Set(
+    parseAllowedOrigins(
+      [
+        process.env.CORS_ALLOWED_ORIGINS,
+        process.env.RENDER_EXTERNAL_URL,
+        'http://localhost:3000',
+      ]
+        .filter(Boolean)
+        .join(',')
+    )
+  )
+);
 const allowAllOrigins = allowedOrigins.includes('*');
 const allowedOriginSet = new Set(allowedOrigins.filter((origin) => origin !== '*'));
 const corsOptions = {
@@ -58,8 +91,13 @@ app.post('/login', async (req, res) => {
     const { username, password } = req.body;
     const u = typeof username === 'string' ? username.trim() : '';
     const p = typeof password === 'string' ? password : '';
-    const user = await validateCredentials(u, p);
-    if (!user) return res.status(401).json({ message: 'Credenciales inv\u00e1lidas' });
+    const { user, reason } = await validateCredentials(u, p);
+    if (!user) {
+      if (reason === 'disabled') {
+        return res.status(403).json({ message: 'Usuario deshabilitado' });
+      }
+      return res.status(401).json({ message: 'Credenciales inv\u00e1lidas' });
+    }
 
     const token = jwt.sign({ id: user.UserId, role: user.role?.Name }, JWT_SECRET, {
       expiresIn: '1h',
@@ -111,8 +149,23 @@ dataSource
     );
     app.use('/dashboard', authenticateJWT, dashboardRoutes);
     app.use('/journal', authenticateJWT, journalRoutes);
+
+    if (hasFrontendBuild) {
+      app.use(express.static(frontendBuildPath));
+      app.get(/.*/, (req, res, next) => {
+        const isApiRoute = apiPrefixes.some(
+          (prefix) => req.path === prefix || req.path.startsWith(`${prefix}/`)
+        );
+        if (isApiRoute) {
+          return next();
+        }
+        return res.sendFile(frontendIndexPath);
+      });
+    }
+
     app.listen(PORT, () => {
-      console.log(`Backend running on http://localhost:${PORT}`);
+      const publicUrl = process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`;
+      console.log(`Backend running on ${publicUrl}`);
     });
   })
   .catch((err) => {

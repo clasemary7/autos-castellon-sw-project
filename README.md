@@ -74,6 +74,21 @@ Notas:
 - Proxy de desarrollo configurado a `http://localhost:5000` en `frontend/package.json`.
 - Definir `JWT_SECRET` por variable de entorno en producción.
 
+## Despliegue en Render
+1. Sube este repositorio a GitHub.
+2. En Render, crea un **Blueprint** desde el repo y usa el archivo `render.yaml`.
+3. El despliegue crea una base PostgreSQL y un servicio web Node que sirve también el `frontend` compilado.
+4. Si quieres datos de demostración, abre el Shell del servicio y ejecuta:
+   ```bash
+   npm run db:seed:all --prefix backend
+   ```
+
+Variables importantes en producción:
+- `JWT_SECRET`: se genera automáticamente en Render.
+- `PG_*`: quedan conectadas a la base creada por Render.
+- `CORS_ALLOWED_ORIGINS`: pon la URL pública del sitio si vas a consumir la API desde otro dominio.
+- `REACT_APP_IA_BASE`: opcional, solo si publicas el módulo IA aparte.
+
 ---
 
 # Mes 1 — Esqueleto de Modelos y Endpoints
